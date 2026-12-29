@@ -9,7 +9,7 @@ pkg.generated.mbti: tables.mbt
 	moon info
 
 tables.mbt:
-	cd scripts && ./unicode.py
+	moon run scripts/unicode.mbtx
 	moonfmt -w tables.mbt
 
 clean:
