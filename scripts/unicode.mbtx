@@ -1,0 +1,3124 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/math",
+}
+----
+
+// Copyright 2011-2025 The Rust Project Developers
+// Copyright 2025 International Digital Economy Academy
+//
+// Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+// http://www.apache.org/licenses/LICENSE-2.0>. This file may not be
+// copied, modified, or distributed except according to those terms.
+
+// This script uses the following Unicode tables:
+//
+// - DerivedCoreProperties.txt
+// - EastAsianWidth.txt
+// - HangulSyllableType.txt
+// - LineBreak.txt
+// - NormalizationTest.txt (for tests only)
+// - PropList.txt
+// - ReadMe.txt
+// - UnicodeData.txt
+// - auxiliary/GraphemeBreakProperty.txt
+// - emoji/emoji-data.txt
+// - emoji/emoji-test.txt (for tests only)
+// - emoji/emoji-variation-sequences.txt
+// - extracted/DerivedCombiningClass.txt
+// - extracted/DerivedGeneralCategory.txt
+// - extracted/DerivedJoiningGroup.txt
+// - extracted/DerivedJoiningType.txt
+//
+// Since this should not require frequent updates, we just store this
+// out-of-line and check the generated module into git.
+
+///|
+/// The version of the Unicode data files to download.
+const UNICODE_VERSION : String = "16.0.0"
+
+///|
+/// The emoji version prefix derived from UNICODE_VERSION ("16.0").
+const EMOJI_VERSION : String = "16.0"
+
+///|
+/// An upper bound for which `0..<NUM_CODEPOINTS` contains Unicode's codespace.
+const NUM_CODEPOINTS : Int32 = 0x110000
+
+///|
+/// The maximum number of bits required to represent a Unicode codepoint.
+const MAX_CODEPOINT_BITS : Int32 = 21
+
+///|
+/// The splits between the bits of the codepoint used to index each subtable.
+const TABLE_SPLIT_0 : Int32 = 7
+
+///|
+const TABLE_SPLIT_1 : Int32 = 13
+
+///|
+enum OffsetType {
+  U2
+  U8
+}
+
+///|
+fn OffsetType::bits(self : OffsetType) -> Int32 {
+  match self {
+    U2 => 2
+    U8 => 8
+  }
+}
+
+///|
+#derive(Eq)
+enum EastAsianWidth {
+  Narrow
+  Wide
+  Ambiguous
+}
+
+///|
+#derive(Eq)
+enum CharWidthInTable {
+  Zero
+  One
+  Two
+  Special
+}
+
+///|
+fn CharWidthInTable::to_int(self : CharWidthInTable) -> Int32 {
+  match self {
+    Zero => 0
+    One => 1
+    Two => 2
+    Special => 3
+  }
+}
+
+///|
+#derive(Eq)
+enum WidthState {
+  Zero
+  Narrow
+  Wide
+  Three
+  LineFeed
+  EmojiModifier
+  RegionalIndicator
+  SeveralRegionalIndicator
+  EmojiPresentation
+  ZwjEmojiPresentation
+  Vs16ZwjEmojiPresentation
+  KeycapZwjEmojiPresentation
+  Vs16KeycapZwjEmojiPresentation
+  RegionalIndicatorZwjPresentation
+  EvenRegionalIndicatorZwjPresentation
+  OddRegionalIndicatorZwjPresentation
+  TagEndZwjEmojiPresentation
+  TagD1EndZwjEmojiPresentation
+  TagD2EndZwjEmojiPresentation
+  TagD3EndZwjEmojiPresentation
+  TagA1EndZwjEmojiPresentation
+  TagA2EndZwjEmojiPresentation
+  TagA3EndZwjEmojiPresentation
+  TagA4EndZwjEmojiPresentation
+  TagA5EndZwjEmojiPresentation
+  TagA6EndZwjEmojiPresentation
+  KiratRaiVowelSignE
+  KiratRaiVowelSignAi
+  VariationSelector1Or2
+  VariationSelector15
+  VariationSelector16
+  JoiningGroupAlef
+  CombiningLongSolidusOverlay
+  SolidusOverlayAlef
+  HebrewLetterLamed
+  ZwjHebrewLetterLamed
+  BugineseLetterYa
+  ZwjBugineseLetterYa
+  BugineseVowelSignIZwjLetterYa
+  TifinaghConsonant
+  ZwjTifinaghConsonant
+  TifinaghJoinerConsonant
+  LisuToneLetterMyaNaJeu
+  OldTurkicLetterOrkhonI
+  ZwjOldTurkicLetterOrkhonI
+  KhmerCoengEligibleLetter
+}
+
+///|
+let all_width_states : ReadOnlyArray[WidthState] = [
+  Zero,
+  Narrow,
+  Wide,
+  Three,
+  LineFeed,
+  EmojiModifier,
+  RegionalIndicator,
+  SeveralRegionalIndicator,
+  EmojiPresentation,
+  ZwjEmojiPresentation,
+  Vs16ZwjEmojiPresentation,
+  KeycapZwjEmojiPresentation,
+  Vs16KeycapZwjEmojiPresentation,
+  RegionalIndicatorZwjPresentation,
+  EvenRegionalIndicatorZwjPresentation,
+  OddRegionalIndicatorZwjPresentation,
+  TagEndZwjEmojiPresentation,
+  TagD1EndZwjEmojiPresentation,
+  TagD2EndZwjEmojiPresentation,
+  TagD3EndZwjEmojiPresentation,
+  TagA1EndZwjEmojiPresentation,
+  TagA2EndZwjEmojiPresentation,
+  TagA3EndZwjEmojiPresentation,
+  TagA4EndZwjEmojiPresentation,
+  TagA5EndZwjEmojiPresentation,
+  TagA6EndZwjEmojiPresentation,
+  KiratRaiVowelSignE,
+  KiratRaiVowelSignAi,
+  VariationSelector1Or2,
+  VariationSelector15,
+  VariationSelector16,
+  JoiningGroupAlef,
+  CombiningLongSolidusOverlay,
+  SolidusOverlayAlef,
+  HebrewLetterLamed,
+  ZwjHebrewLetterLamed,
+  BugineseLetterYa,
+  ZwjBugineseLetterYa,
+  BugineseVowelSignIZwjLetterYa,
+  TifinaghConsonant,
+  ZwjTifinaghConsonant,
+  TifinaghJoinerConsonant,
+  LisuToneLetterMyaNaJeu,
+  OldTurkicLetterOrkhonI,
+  ZwjOldTurkicLetterOrkhonI,
+  KhmerCoengEligibleLetter,
+]
+
+///|
+fn WidthState::value(self : WidthState) -> Int32 {
+  match self {
+    Zero => 0x1_0000
+    Narrow => 0x1_0001
+    Wide => 0x1_0002
+    Three => 0x1_0003
+    LineFeed => 0b0000_0000_0000_0001
+    EmojiModifier => 0b0000_0000_0000_0010
+    RegionalIndicator => 0b0000_0000_0000_0011
+    SeveralRegionalIndicator => 0b0000_0000_0000_0100
+    EmojiPresentation => 0b0000_0000_0000_0101
+    ZwjEmojiPresentation => 0b0001_0000_0000_0110
+    Vs16ZwjEmojiPresentation => 0b1001_0000_0000_0110
+    KeycapZwjEmojiPresentation => 0b0001_0000_0000_0111
+    Vs16KeycapZwjEmojiPresentation => 0b1001_0000_0000_0111
+    RegionalIndicatorZwjPresentation => 0b0000_0000_0000_1001
+    EvenRegionalIndicatorZwjPresentation => 0b0000_0000_0000_1010
+    OddRegionalIndicatorZwjPresentation => 0b0000_0000_0000_1011
+    TagEndZwjEmojiPresentation => 0b0000_0000_0001_0000
+    TagD1EndZwjEmojiPresentation => 0b0000_0000_0001_0001
+    TagD2EndZwjEmojiPresentation => 0b0000_0000_0001_0010
+    TagD3EndZwjEmojiPresentation => 0b0000_0000_0001_0011
+    TagA1EndZwjEmojiPresentation => 0b0000_0000_0001_1001
+    TagA2EndZwjEmojiPresentation => 0b0000_0000_0001_1010
+    TagA3EndZwjEmojiPresentation => 0b0000_0000_0001_1011
+    TagA4EndZwjEmojiPresentation => 0b0000_0000_0001_1100
+    TagA5EndZwjEmojiPresentation => 0b0000_0000_0001_1101
+    TagA6EndZwjEmojiPresentation => 0b0000_0000_0001_1110
+    KiratRaiVowelSignE => 0b0000_0000_0010_0000
+    KiratRaiVowelSignAi => 0b0000_0000_0010_0001
+    VariationSelector1Or2 => 0b0000_0010_0000_0000
+    VariationSelector15 => 0b0100_0000_0000_0000
+    VariationSelector16 => 0b1000_0000_0000_0000
+    JoiningGroupAlef => 0b0011_0000_1111_1111
+    CombiningLongSolidusOverlay => 0b0011_1100_1111_1111
+    SolidusOverlayAlef => 0b0011_1000_1111_1111
+    HebrewLetterLamed => 0b0011_1000_0000_0000
+    ZwjHebrewLetterLamed => 0b0011_1100_0000_0000
+    BugineseLetterYa => 0b0011_1000_0000_0001
+    ZwjBugineseLetterYa => 0b0011_1100_0000_0001
+    BugineseVowelSignIZwjLetterYa => 0b0011_1100_0000_0010
+    TifinaghConsonant => 0b0011_1000_0000_0011
+    ZwjTifinaghConsonant => 0b0011_1100_0000_0011
+    TifinaghJoinerConsonant => 0b0011_1100_0000_0100
+    LisuToneLetterMyaNaJeu => 0b0011_1100_0000_0101
+    OldTurkicLetterOrkhonI => 0b0011_1000_0000_0110
+    ZwjOldTurkicLetterOrkhonI => 0b0011_1100_0000_0110
+    KhmerCoengEligibleLetter => 0b0011_1100_0000_0111
+  }
+}
+
+///|
+fn WidthState::snake_name(self : WidthState) -> String {
+  match self {
+    Zero => "zero"
+    Narrow => "narrow"
+    Wide => "wide"
+    Three => "three"
+    LineFeed => "line_feed"
+    EmojiModifier => "emoji_modifier"
+    RegionalIndicator => "regional_indicator"
+    SeveralRegionalIndicator => "several_regional_indicator"
+    EmojiPresentation => "emoji_presentation"
+    ZwjEmojiPresentation => "zwj_emoji_presentation"
+    Vs16ZwjEmojiPresentation => "vs16_zwj_emoji_presentation"
+    KeycapZwjEmojiPresentation => "keycap_zwj_emoji_presentation"
+    Vs16KeycapZwjEmojiPresentation => "vs16_keycap_zwj_emoji_presentation"
+    RegionalIndicatorZwjPresentation => "regional_indicator_zwj_presentation"
+    EvenRegionalIndicatorZwjPresentation =>
+      "even_regional_indicator_zwj_presentation"
+    OddRegionalIndicatorZwjPresentation =>
+      "odd_regional_indicator_zwj_presentation"
+    TagEndZwjEmojiPresentation => "tag_end_zwj_emoji_presentation"
+    TagD1EndZwjEmojiPresentation => "tag_d1_end_zwj_emoji_presentation"
+    TagD2EndZwjEmojiPresentation => "tag_d2_end_zwj_emoji_presentation"
+    TagD3EndZwjEmojiPresentation => "tag_d3_end_zwj_emoji_presentation"
+    TagA1EndZwjEmojiPresentation => "tag_a1_end_zwj_emoji_presentation"
+    TagA2EndZwjEmojiPresentation => "tag_a2_end_zwj_emoji_presentation"
+    TagA3EndZwjEmojiPresentation => "tag_a3_end_zwj_emoji_presentation"
+    TagA4EndZwjEmojiPresentation => "tag_a4_end_zwj_emoji_presentation"
+    TagA5EndZwjEmojiPresentation => "tag_a5_end_zwj_emoji_presentation"
+    TagA6EndZwjEmojiPresentation => "tag_a6_end_zwj_emoji_presentation"
+    KiratRaiVowelSignE => "kirat_rai_vowel_sign_e"
+    KiratRaiVowelSignAi => "kirat_rai_vowel_sign_ai"
+    VariationSelector1Or2 => "variation_selector_1_or_2"
+    VariationSelector15 => "variation_selector_15"
+    VariationSelector16 => "variation_selector_16"
+    JoiningGroupAlef => "joining_group_alef"
+    CombiningLongSolidusOverlay => "combining_long_solidus_overlay"
+    SolidusOverlayAlef => "solidus_overlay_alef"
+    HebrewLetterLamed => "hebrew_letter_lamed"
+    ZwjHebrewLetterLamed => "zwj_hebrew_letter_lamed"
+    BugineseLetterYa => "buginese_letter_ya"
+    ZwjBugineseLetterYa => "zwj_buginese_letter_ya"
+    BugineseVowelSignIZwjLetterYa => "buginese_vowel_sign_i_zwj_letter_ya"
+    TifinaghConsonant => "tifinagh_consonant"
+    ZwjTifinaghConsonant => "zwj_tifinagh_consonant"
+    TifinaghJoinerConsonant => "tifinagh_joiner_consonant"
+    LisuToneLetterMyaNaJeu => "lisu_tone_letter_mya_na_jeu"
+    OldTurkicLetterOrkhonI => "old_turkic_letter_orkhon_i"
+    ZwjOldTurkicLetterOrkhonI => "zwj_old_turkic_letter_orkhon_i"
+    KhmerCoengEligibleLetter => "khmer_coeng_eligible_letter"
+  }
+}
+
+///|
+fn WidthState::table_width(self : WidthState) -> CharWidthInTable {
+  match self {
+    Zero => CharWidthInTable::Zero
+    Narrow => CharWidthInTable::One
+    Wide => CharWidthInTable::Two
+    _ => CharWidthInTable::Special
+  }
+}
+
+///|
+fn WidthState::is_carried(self : WidthState) -> Bool {
+  self.value() <= 0xFFFF
+}
+
+///|
+fn WidthState::width_alone(self : WidthState) -> Int32 {
+  match self {
+    Zero
+    | CombiningLongSolidusOverlay
+    | VariationSelector15
+    | VariationSelector16
+    | VariationSelector1Or2 => 0
+    Wide | EmojiModifier | EmojiPresentation => 2
+    Three => 3
+    _ => 1
+  }
+}
+
+///|
+fn WidthState::is_cjk_only(self : WidthState) -> Bool {
+  match self {
+    CombiningLongSolidusOverlay | SolidusOverlayAlef => true
+    _ => false
+  }
+}
+
+///|
+fn path_basename(path : String) -> String {
+  let mut last_slash = -1
+  for i = 0; i < path.length(); i = i + 1 {
+    if path.code_unit_at(i) == '/' {
+      last_slash = i
+    }
+  }
+  if last_slash < 0 {
+    path
+  } else {
+    path.exact_view(start=last_slash + 1).to_owned()
+  }
+}
+
+///|
+async fn fetch_file(
+  filename : String,
+  local_prefix : String,
+  emoji~ : Bool = false,
+) -> String {
+  let basename = path_basename(filename)
+  if local_prefix != "" && !@fs.exists(local_prefix) {
+    @fs.mkdir(local_prefix, recursive=true, allow_existing=true)
+  }
+  let localname = if local_prefix == "" {
+    basename
+  } else {
+    "\{local_prefix}/\{basename}"
+  }
+  if !@fs.exists(localname) {
+    let prefix = if emoji {
+      "emoji/\{EMOJI_VERSION}"
+    } else {
+      "\{UNICODE_VERSION}/ucd"
+    }
+    let url = "https://www.unicode.org/Public/\{prefix}/\{filename}"
+    let mut downloaded = false
+    for attempt = 0; attempt < 5; attempt = attempt + 1 {
+      if attempt > 0 {
+        @async.sleep(2000)
+      }
+      try {
+        let (resp, body) = @http.get(url)
+        if resp.code == 200 {
+          @fs.write_binary(
+            localname,
+            body.binary(),
+            create_mode=@fs.CreateMode::CreateOrTruncate,
+          )
+          downloaded = true
+          break
+        }
+      } catch {
+        _ => ()
+      }
+    }
+    if !downloaded {
+      fail("Failed to download \{url}")
+    }
+  }
+  localname
+}
+
+///|
+async fn fetch_text(
+  filename : String,
+  local_prefix : String,
+  emoji~ : Bool = false,
+) -> String {
+  let localname = fetch_file(filename, local_prefix, emoji~)
+  @fs.read_text(localname)
+}
+
+///|
+fn is_hex_upper(c : UInt16) -> Bool {
+  (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')
+}
+
+///|
+fn is_alnum_upper(c : UInt16) -> Bool {
+  (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+}
+
+///|
+fn is_word_char(c : UInt16) -> Bool {
+  (c >= '0' && c <= '9') ||
+  (c >= 'A' && c <= 'Z') ||
+  (c >= 'a' && c <= 'z') ||
+  c == '_'
+}
+
+///|
+fn is_ascii_digit(c : UInt16) -> Bool {
+  c >= '0' && c <= '9'
+}
+
+///|
+fn is_space(c : UInt16) -> Bool {
+  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+///|
+fn hex_digit_val(c : UInt16) -> Int32 {
+  if c >= '0' && c <= '9' {
+    c.to_int() - '0'.to_int()
+  } else {
+    c.to_int() - 'A'.to_int() + 10
+  }
+}
+
+///|
+fn parse_hex_slice(s : StringView, start : Int32, end : Int32) -> Int32 {
+  let mut val = 0
+  for i = start; i < end; i = i + 1 {
+    val = (val << 4) | hex_digit_val(s.code_unit_at(i))
+  }
+  val
+}
+
+///|
+fn parse_dec_slice(s : StringView, start : Int32, end : Int32) -> Int32 {
+  let mut val = 0
+  for i = start; i < end; i = i + 1 {
+    val = val * 10 + (s.code_unit_at(i).to_int() - '0'.to_int())
+  }
+  val
+}
+
+///|
+fn format_hex_upper(n : Int32, min_width : Int32) -> String {
+  let digits = "0123456789ABCDEF"
+  let buf : Array[UInt16] = []
+  let mut v = n
+  if v == 0 {
+    buf.push('0')
+  } else {
+    while v > 0 {
+      buf.push(digits.code_unit_at(v & 0xF))
+      v = v >> 4
+    }
+  }
+  while buf.length() < min_width {
+    buf.push('0')
+  }
+  let sb = StringBuilder()
+  for i = buf.length() - 1; i >= 0; i = i - 1 {
+    sb.write_char(buf[i].to_int().unsafe_to_char())
+  }
+  sb.to_string()
+}
+
+///|
+fn format_bin_16(n : Int32) -> String {
+  let sb = StringBuilder()
+  for shift = 15; shift >= 0; shift = shift - 1 {
+    if ((n >> shift) & 1) == 1 {
+      sb.write_char('1')
+    } else {
+      sb.write_char('0')
+    }
+  }
+  sb.to_string()
+}
+
+///|
+fn each_line(text : String, f : (StringView) -> Unit) -> Unit {
+  let len = text.length()
+  let mut start = 0
+  for i = 0; i < len; i = i + 1 {
+    if text.code_unit_at(i) == '\n' {
+      let mut end = i
+      if end > start && text.code_unit_at(end - 1) == '\r' {
+        end -= 1
+      }
+      f(text.exact_view(start~, end~))
+      start = i + 1
+    }
+  }
+  if start < len {
+    let mut end = len
+    if end > start && text.code_unit_at(end - 1) == '\r' {
+      end -= 1
+    }
+    f(text.exact_view(start~, end~))
+  }
+}
+
+///|
+fn parse_cp_range_and_semi(line : StringView) -> (Int32, Int32, Int32)? {
+  let len = line.length()
+  let mut i = 0
+  while i < len && is_hex_upper(line.code_unit_at(i)) {
+    i += 1
+  }
+  if i == 0 {
+    return None
+  }
+  let low = parse_hex_slice(line, 0, i)
+  let mut high = low
+  if i + 2 <= len &&
+    line.code_unit_at(i) == '.' &&
+    line.code_unit_at(i + 1) == '.' {
+    i += 2
+    let hi_start = i
+    while i < len && is_hex_upper(line.code_unit_at(i)) {
+      i += 1
+    }
+    if i == hi_start {
+      return None
+    }
+    high = parse_hex_slice(line, hi_start, i)
+  }
+  while i < len && is_space(line.code_unit_at(i)) {
+    i += 1
+  }
+  if i >= len || line.code_unit_at(i) != ';' {
+    return None
+  }
+  i += 1
+  while i < len && is_space(line.code_unit_at(i)) {
+    i += 1
+  }
+  Some((low, high, i))
+}
+
+///|
+async fn load_unicode_version(cache_dir : String) -> (Int32, Int32, Int32) {
+  let readme = fetch_text("ReadMe.txt", cache_dir)
+  let needle = "for Version "
+  let suffix = " of the Unicode"
+  let nlen = needle.length()
+  let slen = suffix.length()
+  let rlen = readme.length()
+  for i = 0; i + nlen < rlen; i = i + 1 {
+    if readme.exact_view(start=i, end=i + nlen) == needle {
+      let mut p = i + nlen
+      let d1_start = p
+      while p < rlen && is_ascii_digit(readme.code_unit_at(p)) {
+        p += 1
+      }
+      if p == d1_start || p >= rlen || readme.code_unit_at(p) != '.' {
+        continue
+      }
+      let major = parse_dec_slice(readme, d1_start, p)
+      p += 1
+      let d2_start = p
+      while p < rlen && is_ascii_digit(readme.code_unit_at(p)) {
+        p += 1
+      }
+      if p == d2_start || p >= rlen || readme.code_unit_at(p) != '.' {
+        continue
+      }
+      let minor = parse_dec_slice(readme, d2_start, p)
+      p += 1
+      let d3_start = p
+      while p < rlen && is_ascii_digit(readme.code_unit_at(p)) {
+        p += 1
+      }
+      if p == d3_start {
+        continue
+      }
+      let patch = parse_dec_slice(readme, d3_start, p)
+      if p + slen <= rlen && readme.exact_view(start=p, end=p + slen) == suffix {
+        return (major, minor, patch)
+      }
+    }
+  }
+  fail("Could not parse Unicode version from ReadMe.txt")
+}
+
+///|
+async fn load_property(
+  cache_dir : String,
+  filename : String,
+  matcher : (StringView) -> Bool,
+  action : (Int32) -> Unit,
+) -> Unit {
+  let content = fetch_text(filename, cache_dir)
+  each_line(content, fn(line) {
+    match parse_cp_range_and_semi(line) {
+      None => ()
+      Some((low, high, pos)) => {
+        let len = line.length()
+        let mut end = pos
+        while end < len && !is_space(line.code_unit_at(end)) {
+          end += 1
+        }
+        if end > pos {
+          let token = line.exact_view(start=pos, end~)
+          if matcher(token) {
+            for cp = low; cp <= high; cp = cp + 1 {
+              action(cp)
+            }
+          }
+        }
+      }
+    }
+  })
+}
+
+///|
+fn to_sorted_ranges(cps : Array[Int32]) -> Array[(Int32, Int32)] {
+  cps.sort()
+  let ret : Array[(Int32, Int32)] = []
+  for cp in cps {
+    let n = ret.length()
+    if n > 0 && ret[n - 1].1 == cp - 1 {
+      ret[n - 1] = (ret[n - 1].0, cp)
+    } else if n > 0 && ret[n - 1].1 == cp {
+      ()
+    } else {
+      ret.push((cp, cp))
+    }
+  }
+  ret
+}
+
+///|
+async fn load_east_asian_widths(
+  cache_dir : String,
+) -> FixedArray[EastAsianWidth] {
+  let eaw_text = fetch_text("EastAsianWidth.txt", cache_dir)
+  let width_map : FixedArray[EastAsianWidth] = FixedArray::make(
+    NUM_CODEPOINTS,
+    EastAsianWidth::Narrow,
+  )
+  let mut current = 0
+  each_line(eaw_text, fn(line) {
+    match parse_cp_range_and_semi(line) {
+      None => ()
+      Some((low, high, pos)) => {
+        let len = line.length()
+        let mut i = pos
+        while i < len && is_word_char(line.code_unit_at(i)) {
+          i += 1
+        }
+        if i == pos {
+          return
+        }
+        let code = line.exact_view(start=pos, end=i)
+        let sp_start = i
+        while i < len && line.code_unit_at(i) == ' ' {
+          i += 1
+        }
+        if i == sp_start ||
+          i + 2 >= len ||
+          line.code_unit_at(i) != '#' ||
+          line.code_unit_at(i + 1) != ' ' ||
+          !is_word_char(line.code_unit_at(i + 2)) {
+          return
+        }
+        let width = match code {
+          "N" | "Na" | "H" => EastAsianWidth::Narrow
+          "W" | "F" => EastAsianWidth::Wide
+          "A" => EastAsianWidth::Ambiguous
+          _ => return
+        }
+        while current <= high {
+          width_map[current] = if current < low {
+            EastAsianWidth::Narrow
+          } else {
+            width
+          }
+          current += 1
+        }
+      }
+    }
+  })
+  // Characters with ambiguous line breaking are ambiguous
+  load_property(cache_dir, "LineBreak.txt", fn(tok) { tok == "AI" }, fn(cp) {
+    width_map[cp] = EastAsianWidth::Ambiguous
+  })
+  // Ambiguous Letters and Modifier_Symbols are narrow
+  load_property(
+    cache_dir,
+    "extracted/DerivedGeneralCategory.txt",
+    fn(tok) {
+      tok == "Lu" ||
+      tok == "Ll" ||
+      tok == "Lt" ||
+      tok == "Lm" ||
+      tok == "Lo" ||
+      tok == "Sk"
+    },
+    fn(cp) {
+      if width_map[cp] == EastAsianWidth::Ambiguous {
+        width_map[cp] = EastAsianWidth::Narrow
+      }
+    },
+  )
+  // GREEK ANO TELEIA: NFC decomposes to U+00B7 MIDDLE DOT
+  width_map[0x0387] = EastAsianWidth::Ambiguous
+  // Canonical equivalence for symbols with stroke
+  let udata = fetch_text("UnicodeData.txt", cache_dir)
+  each_line(udata, fn(line) {
+    let fields : Array[StringView] = []
+    let len = line.length()
+    let mut start = 0
+    for i = 0; i < len; i = i + 1 {
+      if line.code_unit_at(i) == ';' {
+        fields.push(line.exact_view(start~, end=i))
+        start = i + 1
+        if fields.length() == 6 {
+          break
+        }
+      }
+    }
+    if fields.length() < 6 {
+      return
+    }
+    let f0 = fields[0]
+    let f5 = fields[5]
+    if f0.length() == 0 || f5.length() < 6 {
+      return
+    }
+    for i = 0; i < f0.length(); i = i + 1 {
+      if !is_hex_upper(f0.code_unit_at(i)) {
+        return
+      }
+    }
+    let f5_len = f5.length()
+    if f5.exact_view(start=f5_len - 5, end=f5_len) != " 0338" {
+      return
+    }
+    let base_len = f5_len - 5
+    if base_len == 0 {
+      return
+    }
+    for i = 0; i < base_len; i = i + 1 {
+      if !is_hex_upper(f5.code_unit_at(i)) {
+        return
+      }
+    }
+    let composed = parse_hex_slice(f0, 0, f0.length())
+    let decomposed = parse_hex_slice(f5, 0, base_len)
+    if width_map[decomposed] == EastAsianWidth::Ambiguous {
+      width_map[composed] = EastAsianWidth::Ambiguous
+    }
+  })
+  width_map
+}
+
+///|
+async fn load_zero_widths(cache_dir : String) -> FixedArray[Bool] {
+  let zw_map : FixedArray[Bool] = FixedArray::make(NUM_CODEPOINTS, false)
+  load_property(
+    cache_dir,
+    "DerivedCoreProperties.txt",
+    fn(tok) {
+      tok == "Default_Ignorable_Code_Point" || tok == "Grapheme_Extend"
+    },
+    fn(cp) { zw_map[cp] = true },
+  )
+  load_property(
+    cache_dir,
+    "HangulSyllableType.txt",
+    fn(tok) { tok == "V" || tok == "T" },
+    fn(cp) { zw_map[cp] = true },
+  )
+  // Syriac abbreviation mark
+  zw_map[0x070F] = true
+  // Some Arabic Prepended_Concatenation_Marks
+  zw_map[0x0605] = true
+  zw_map[0x0890] = true
+  zw_map[0x0891] = true
+  zw_map[0x08E2] = true
+  // [:Grapheme_Cluster_Break=Prepend:]-[:Prepended_Concatenation_Mark:]
+  let gcb_prepend : @hashset.HashSet[Int32] = @hashset.HashSet([])
+  load_property(
+    cache_dir,
+    "auxiliary/GraphemeBreakProperty.txt",
+    fn(tok) { tok == "Prepend" },
+    fn(cp) { gcb_prepend.insert(cp) },
+  )
+  load_property(
+    cache_dir,
+    "PropList.txt",
+    fn(tok) { tok == "Prepended_Concatenation_Mark" },
+    fn(cp) { gcb_prepend.remove(cp) },
+  )
+  for cp in gcb_prepend {
+    zw_map[cp] = true
+  }
+  // HANGUL CHOSEONG FILLER
+  zw_map[0x115F] = false
+  // TIFINAGH CONSONANT JOINER
+  zw_map[0x2D7F] = false
+  // DEVANAGARI CARET
+  zw_map[0xA8FA] = true
+  zw_map
+}
+
+///|
+async fn load_width_maps(
+  cache_dir : String,
+) -> (FixedArray[WidthState], FixedArray[WidthState]) {
+  let eaws = load_east_asian_widths(cache_dir)
+  let zws = load_zero_widths(cache_dir)
+  let not_ea : FixedArray[WidthState] = FixedArray::make(
+    NUM_CODEPOINTS,
+    WidthState::Narrow,
+  )
+  let ea : FixedArray[WidthState] = FixedArray::make(
+    NUM_CODEPOINTS,
+    WidthState::Narrow,
+  )
+  for cp = 0; cp < NUM_CODEPOINTS; cp = cp + 1 {
+    if zws[cp] {
+      not_ea[cp] = WidthState::Zero
+      ea[cp] = WidthState::Zero
+    } else {
+      not_ea[cp] = if eaws[cp] == EastAsianWidth::Wide {
+        WidthState::Wide
+      } else {
+        WidthState::Narrow
+      }
+      ea[cp] = if eaws[cp] == EastAsianWidth::Narrow {
+        WidthState::Narrow
+      } else {
+        WidthState::Wide
+      }
+    }
+  }
+  let set_both = fn(cp : Int32, state : WidthState) {
+    not_ea[cp] = state
+    ea[cp] = state
+  }
+  let set_range = fn(lo : Int32, hi_excl : Int32, state : WidthState) {
+    for cp = lo; cp < hi_excl; cp = cp + 1 {
+      set_both(cp, state)
+    }
+  }
+  set_both(0x0A, WidthState::LineFeed)
+  set_both(0x05DC, WidthState::HebrewLetterLamed)
+  load_property(
+    cache_dir,
+    "extracted/DerivedJoiningGroup.txt",
+    fn(tok) { tok == "Alef" },
+    fn(cp) { set_both(cp, WidthState::JoiningGroupAlef) },
+  )
+  set_range(0x1780, 0x1783, WidthState::KhmerCoengEligibleLetter)
+  set_range(0x1784, 0x1788, WidthState::KhmerCoengEligibleLetter)
+  set_range(0x1789, 0x178D, WidthState::KhmerCoengEligibleLetter)
+  set_range(0x178E, 0x1794, WidthState::KhmerCoengEligibleLetter)
+  set_range(0x1795, 0x1799, WidthState::KhmerCoengEligibleLetter)
+  set_range(0x179B, 0x179E, WidthState::KhmerCoengEligibleLetter)
+  for cp in [0x17A0, 0x17A2, 0x17A7, 0x17AB, 0x17AC, 0x17AF] {
+    set_both(cp, WidthState::KhmerCoengEligibleLetter)
+  }
+  set_both(0x17A4, WidthState::Wide)
+  set_both(0x17D8, WidthState::Three)
+  set_both(0x1A10, WidthState::BugineseLetterYa)
+  set_range(0x2D31, 0x2D66, WidthState::TifinaghConsonant)
+  set_both(0x2D6F, WidthState::TifinaghConsonant)
+  set_both(0xA4FC, WidthState::LisuToneLetterMyaNaJeu)
+  set_both(0xA4FD, WidthState::LisuToneLetterMyaNaJeu)
+  set_both(0xFE0F, WidthState::VariationSelector16)
+  set_both(0x10C03, WidthState::OldTurkicLetterOrkhonI)
+  set_both(0x16D67, WidthState::KiratRaiVowelSignE)
+  set_both(0x16D68, WidthState::KiratRaiVowelSignAi)
+  load_property(
+    cache_dir,
+    "emoji/emoji-data.txt",
+    fn(tok) { tok == "Emoji_Presentation" },
+    fn(cp) { set_both(cp, WidthState::EmojiPresentation) },
+  )
+  load_property(
+    cache_dir,
+    "emoji/emoji-data.txt",
+    fn(tok) { tok == "Emoji_Modifier" },
+    fn(cp) { set_both(cp, WidthState::EmojiModifier) },
+  )
+  load_property(
+    cache_dir,
+    "PropList.txt",
+    fn(tok) { tok == "Regional_Indicator" },
+    fn(cp) { set_both(cp, WidthState::RegionalIndicator) },
+  )
+  // East-Asian only
+  ea[0xFE00] = WidthState::VariationSelector1Or2
+  ea[0x0338] = WidthState::CombiningLongSolidusOverlay
+  // Not East Asian only
+  not_ea[0xFE01] = WidthState::VariationSelector1Or2
+  not_ea[0xFE0E] = WidthState::VariationSelector15
+  (not_ea, ea)
+}
+
+///|
+async fn load_joining_group_lam(cache_dir : String) -> Array[(Int32, Int32)] {
+  let lam_joining : Array[Int32] = []
+  load_property(
+    cache_dir,
+    "extracted/DerivedJoiningGroup.txt",
+    fn(tok) { tok == "Lam" },
+    fn(cp) { lam_joining.push(cp) },
+  )
+  to_sorted_ranges(lam_joining)
+}
+
+///|
+async fn load_non_transparent_zero_widths(
+  cache_dir : String,
+  width_map : FixedArray[WidthState],
+) -> Array[(Int32, Int32)] {
+  let transparent : FixedArray[Bool] = FixedArray::make(NUM_CODEPOINTS, false)
+  load_property(
+    cache_dir,
+    "extracted/DerivedJoiningType.txt",
+    fn(tok) { tok == "T" },
+    fn(cp) { transparent[cp] = true },
+  )
+  let cps : Array[Int32] = []
+  for cp = 0; cp < NUM_CODEPOINTS; cp = cp + 1 {
+    if width_map[cp].width_alone() == 0 && !transparent[cp] {
+      cps.push(cp)
+    }
+  }
+  to_sorted_ranges(cps)
+}
+
+///|
+async fn load_ligature_transparent(cache_dir : String) -> Array[(Int32, Int32)] {
+  let default_ignorables : FixedArray[Bool] = FixedArray::make(
+    NUM_CODEPOINTS,
+    false,
+  )
+  load_property(
+    cache_dir,
+    "DerivedCoreProperties.txt",
+    fn(tok) { tok == "Default_Ignorable_Code_Point" },
+    fn(cp) { default_ignorables[cp] = true },
+  )
+  let cps : Array[Int32] = []
+  load_property(
+    cache_dir,
+    "extracted/DerivedGeneralCategory.txt",
+    fn(tok) { tok == "Mc" || tok == "Mn" || tok == "Me" },
+    fn(cp) { if default_ignorables[cp] { cps.push(cp) } },
+  )
+  cps.push(0x200D) // ZWJ
+  to_sorted_ranges(cps)
+}
+
+///|
+fn is_ccc_above_1(tok : StringView) -> Bool {
+  let len = tok.length()
+  if len == 0 {
+    return false
+  }
+  for i = 0; i < len; i = i + 1 {
+    if !is_ascii_digit(tok.code_unit_at(i)) {
+      return false
+    }
+  }
+  if len == 1 {
+    tok.code_unit_at(0) >= '2' && tok.code_unit_at(0) <= '9'
+  } else {
+    tok.code_unit_at(0) >= '1' && tok.code_unit_at(0) <= '9'
+  }
+}
+
+///|
+async fn load_solidus_transparent(
+  cache_dir : String,
+  ligature_transparents : Array[(Int32, Int32)],
+  cjk_width_map : FixedArray[WidthState],
+) -> Array[(Int32, Int32)] {
+  let ccc_above_1 : FixedArray[Bool] = FixedArray::make(NUM_CODEPOINTS, false)
+  let mut count = 0
+  let add_cp = fn(cp : Int32) {
+    if !ccc_above_1[cp] {
+      ccc_above_1[cp] = true
+      count += 1
+    }
+  }
+  load_property(
+    cache_dir, "extracted/DerivedCombiningClass.txt", is_ccc_above_1, add_cp,
+  )
+  for pair in ligature_transparents {
+    let (lo, hi) = pair
+    for cp = lo; cp <= hi; cp = cp + 1 {
+      add_cp(cp)
+    }
+  }
+  // Parse decompositions once from UnicodeData.txt.
+  // Matches the exact behavior of `([0-9A-Z]+);.*?;.*?;.*?;.*?;([0-9A-F ]+);`
+  // from the original generator (first non-empty [0-9A-F ]+ field at index >= 5).
+  let udata = fetch_text("UnicodeData.txt", cache_dir)
+  let decomps : Array[(Int32, Array[Int32])] = []
+  each_line(udata, fn(line) {
+    let fields : Array[StringView] = []
+    let len = line.length()
+    let mut start = 0
+    for i = 0; i < len; i = i + 1 {
+      if line.code_unit_at(i) == ';' {
+        fields.push(line.exact_view(start~, end=i))
+        start = i + 1
+      }
+    }
+    if fields.length() < 6 {
+      return
+    }
+    let f0 = fields[0]
+    if f0.length() == 0 {
+      return
+    }
+    for i = 0; i < f0.length(); i = i + 1 {
+      if !is_alnum_upper(f0.code_unit_at(i)) {
+        return
+      }
+    }
+    let mut matched : StringView? = None
+    for idx = 5; idx < fields.length(); idx = idx + 1 {
+      let f = fields[idx]
+      if f.length() == 0 {
+        continue
+      }
+      let mut ok = true
+      for i = 0; i < f.length(); i = i + 1 {
+        let c = f.code_unit_at(i)
+        if !is_hex_upper(c) && c != ' ' {
+          ok = false
+          break
+        }
+      }
+      if ok {
+        matched = Some(f)
+        break
+      }
+    }
+    let f5 = match matched {
+      Some(v) => v
+      None => return
+    }
+    let composed = parse_hex_slice(f0, 0, f0.length())
+    let parts : Array[Int32] = []
+    let mut pstart = 0
+    let mut valid = true
+    for i = 0; i <= f5.length(); i = i + 1 {
+      if i == f5.length() || f5.code_unit_at(i) == ' ' {
+        if i == pstart {
+          return
+        }
+        if i - pstart > 6 {
+          valid = false
+          break
+        }
+        let val = parse_hex_slice(f5, pstart, i)
+        if val < 0 || val >= NUM_CODEPOINTS {
+          valid = false
+          break
+        }
+        parts.push(val)
+        pstart = i + 1
+      }
+    }
+    if valid {
+      decomps.push((composed, parts))
+    }
+  })
+  // Recursive decompositions fixed-point
+  while true {
+    let prev_count = count
+    for item in decomps {
+      let (composed, parts) = item
+      if !ccc_above_1[composed] {
+        let mut all_in = true
+        for c in parts {
+          if !ccc_above_1[c] {
+            all_in = false
+            break
+          }
+        }
+        if all_in {
+          add_cp(composed)
+        }
+      }
+    }
+    if count == prev_count {
+      break
+    }
+  }
+  for cp = 0; cp < NUM_CODEPOINTS; cp = cp + 1 {
+    if ccc_above_1[cp] && cp != 0xFE00 && cp != 0xFE0F {
+      if cjk_width_map[cp].table_width() == CharWidthInTable::Special {
+        fail("Unexpected special width for U+\{format_hex_upper(cp, 1)}")
+      }
+    }
+  }
+  // Remove Arabic combining marks (0x64B to 0x65F) from solidus transparent
+  for cp = 0x64B; cp <= 0x65F; cp = cp + 1 {
+    ccc_above_1[cp] = false
+  }
+  let cps : Array[Int32] = []
+  for cp = 0; cp < NUM_CODEPOINTS; cp = cp + 1 {
+    if ccc_above_1[cp] {
+      cps.push(cp)
+    }
+  }
+  let sorted = to_sorted_ranges(cps)
+  let lig_set : @hashset.HashSet[(Int32, Int32)] = @hashset.HashSet(
+    ligature_transparents,
+  )
+  let ret : Array[(Int32, Int32)] = []
+  for r in sorted {
+    if !lig_set.contains(r) {
+      ret.push(r)
+    }
+  }
+  ret
+}
+
+///|
+fn parse_codepoints_str(s : StringView) -> String {
+  let sb = StringBuilder()
+  let len = s.length()
+  let mut start = 0
+  for i = 0; i <= len; i = i + 1 {
+    if i == len || s.code_unit_at(i) == ' ' {
+      if i > start {
+        let cp = parse_hex_slice(s, start, i)
+        sb.write_char(cp.unsafe_to_char())
+      }
+      start = i + 1
+    }
+  }
+  sb.to_string()
+}
+
+///|
+fn is_hex_space_nonempty(s : StringView) -> Bool {
+  if s.length() == 0 {
+    return false
+  }
+  for i = 0; i < s.length(); i = i + 1 {
+    let c = s.code_unit_at(i)
+    if !is_hex_upper(c) && c != ' ' {
+      return false
+    }
+  }
+  true
+}
+
+///|
+async fn load_normalization_tests(
+  cache_dir : String,
+) -> Array[(String, String, String, String, String)] {
+  let content = fetch_text("NormalizationTest.txt", cache_dir)
+  let ret : Array[(String, String, String, String, String)] = []
+  each_line(content, fn(line) {
+    let fields : Array[StringView] = []
+    let len = line.length()
+    let mut start = 0
+    for i = 0; i < len; i = i + 1 {
+      if line.code_unit_at(i) == ';' {
+        fields.push(line.exact_view(start~, end=i))
+        start = i + 1
+        if fields.length() == 5 {
+          break
+        }
+      }
+    }
+    if fields.length() < 5 {
+      return
+    }
+    for j = 0; j < 5; j = j + 1 {
+      if !is_hex_space_nonempty(fields[j]) {
+        return
+      }
+    }
+    ret.push(
+      (
+        parse_codepoints_str(fields[0]),
+        parse_codepoints_str(fields[1]),
+        parse_codepoints_str(fields[2]),
+        parse_codepoints_str(fields[3]),
+        parse_codepoints_str(fields[4]),
+      ),
+    )
+  })
+  ret
+}
+
+///|
+fn make_special_ranges(
+  width_map : FixedArray[WidthState],
+) -> Array[((Int32, Int32), WidthState)] {
+  let ret : Array[((Int32, Int32), WidthState)] = []
+  let mut can_merge_with_prev = false
+  for cp = 0; cp < NUM_CODEPOINTS; cp = cp + 1 {
+    let width = width_map[cp]
+    if width == WidthState::EmojiPresentation {
+      can_merge_with_prev = false
+    } else if width.table_width() == CharWidthInTable::Special {
+      let n = ret.length()
+      if can_merge_with_prev && n > 0 && ret[n - 1].1 == width {
+        ret[n - 1] = ((ret[n - 1].0.0, cp), width)
+      } else {
+        ret.push(((cp, cp), width))
+        can_merge_with_prev = true
+      }
+    }
+  }
+  ret
+}
+
+///|
+struct Bucket {
+  entries_raw : Array[(Int32, Int32)]
+  mut widths : Array[Int32]
+}
+
+///|
+fn Bucket::new() -> Bucket {
+  { entries_raw: [], widths: [], }
+}
+
+///|
+fn Bucket::append(
+  self : Bucket,
+  codepoint : Int32,
+  width : Int32,
+  track_entries : Bool,
+) -> Unit {
+  if track_entries {
+    self.entries_raw.push((codepoint, width))
+  }
+  self.widths.push(width)
+}
+
+///|
+fn Bucket::try_extend(
+  self : Bucket,
+  attempt : Bucket,
+  track_entries : Bool,
+) -> Bool {
+  let (less, more) = if self.widths.length() > attempt.widths.length() {
+    (attempt.widths, self.widths)
+  } else {
+    (self.widths, attempt.widths)
+  }
+  for i = 0; i < less.length(); i = i + 1 {
+    if less[i] != more[i] {
+      return false
+    }
+  }
+  if track_entries {
+    for pair in attempt.entries_raw {
+      self.entries_raw.push(pair)
+    }
+  }
+  self.widths = more
+  true
+}
+
+///|
+fn Bucket::entries(self : Bucket) -> Array[(Int32, Int32)] {
+  let result = self.entries_raw.copy()
+  result.sort()
+  let deduped : Array[(Int32, Int32)] = []
+  for pair in result {
+    let n = deduped.length()
+    if n == 0 || deduped[n - 1] != pair {
+      deduped.push(pair)
+    }
+  }
+  deduped
+}
+
+///|
+fn Bucket::width(self : Bucket) -> Int32? {
+  if self.widths.length() == 0 {
+    return None
+  }
+  let potential = self.widths[0]
+  for i = 1; i < self.widths.length(); i = i + 1 {
+    if self.widths[i] != potential {
+      return None
+    }
+  }
+  Some(potential)
+}
+
+///|
+fn make_buckets(
+  entries : Array[(Int32, Int32)],
+  low_bit : Int32,
+  cap_bit : Int32,
+  track_entries : Bool,
+) -> Array[Bucket] {
+  let num_bits = cap_bit - low_bit
+  let num_buckets = 1 << num_bits
+  let buckets : Array[Bucket] = Array::makei(num_buckets, fn(_) {
+    Bucket::new()
+  })
+  let mask = num_buckets - 1
+  for pair in entries {
+    let (cp, width) = pair
+    buckets[(cp >> low_bit) & mask].append(cp, width, track_entries)
+  }
+  buckets
+}
+
+///|
+struct Table {
+  name : String
+  offset_type : OffsetType
+  mut entries : Array[Int32]
+  mut indexed : Array[Bucket]
+  bytes_per_row : Int32?
+  cfged : Bool
+  primary_len : Int32
+  primary_bucket_len : Int32
+}
+
+///|
+fn Table::new(
+  name : String,
+  entry_groups : Array[Array[(Int32, Int32)]],
+  secondary_entry_groups : Array[Array[(Int32, Int32)]],
+  low_bit : Int32,
+  cap_bit : Int32,
+  offset_type : OffsetType,
+  bytes_per_row~ : Int32? = None,
+  starting_indexed~ : Array[Bucket] = [],
+  cfged~ : Bool = false,
+  track_entries~ : Bool = true,
+) -> Table raise {
+  let starting_indexed_len = starting_indexed.length()
+  let entries : Array[Int32] = []
+  let indexed : Array[Bucket] = starting_indexed.copy()
+
+  for group in entry_groups {
+    let buckets = make_buckets(group, low_bit, cap_bit, track_entries)
+    for bucket in buckets {
+      let mut found = false
+      for i = 0; i < indexed.length(); i = i + 1 {
+        if indexed[i].try_extend(bucket, track_entries) {
+          entries.push(i)
+          found = true
+          break
+        }
+      }
+      if !found {
+        entries.push(indexed.length())
+        indexed.push(bucket)
+      }
+    }
+  }
+
+  let primary_len = entries.length()
+  let primary_bucket_len = indexed.length()
+
+  for group in secondary_entry_groups {
+    let buckets = make_buckets(group, low_bit, cap_bit, track_entries)
+    for bucket in buckets {
+      let mut found = false
+      for i = 0; i < indexed.length(); i = i + 1 {
+        if indexed[i].try_extend(bucket, track_entries) {
+          entries.push(i)
+          found = true
+          break
+        }
+      }
+      if !found {
+        entries.push(indexed.length())
+        indexed.push(bucket)
+      }
+    }
+  }
+
+  let max_index = 1 << offset_type.bits()
+  for index in entries {
+    if index >= max_index {
+      fail("Table \{name}: index \{index} >= max_index \{max_index}")
+    }
+  }
+
+  let sliced_indexed : Array[Bucket] = []
+  for i = starting_indexed_len; i < indexed.length(); i = i + 1 {
+    sliced_indexed.push(indexed[i])
+  }
+
+  {
+    name,
+    offset_type,
+    entries,
+    indexed: sliced_indexed,
+    bytes_per_row,
+    cfged,
+    primary_len,
+    primary_bucket_len,
+  }
+}
+
+///|
+fn Table::indices_to_widths(self : Table) -> Unit raise {
+  let new_entries : Array[Int32] = Array::makei(self.entries.length(), fn(idx) {
+    let i = self.entries[idx]
+    match self.indexed[i].width() {
+      Some(w) => w
+      None => -1
+    }
+  })
+  for w in new_entries {
+    if w < 0 {
+      fail("Bucket in \{self.name} did not have uniform width")
+    }
+  }
+  self.entries = new_entries
+  self.indexed = []
+}
+
+///|
+fn Table::to_bytes(self : Table) -> Array[Int32] {
+  let bits = self.offset_type.bits()
+  let entries_per_byte = 8 / bits
+  let byte_array : Array[Int32] = []
+  let mut i = 0
+  while i < self.entries.length() {
+    let mut byte = 0
+    for j = 0; j < entries_per_byte; j = j + 1 {
+      byte = byte | (self.entries[i + j] << (j * bits))
+    }
+    byte_array.push(byte)
+    i += entries_per_byte
+  }
+  byte_array
+}
+
+///|
+fn make_tables(
+  width_map : FixedArray[WidthState],
+  cjk_width_map : FixedArray[WidthState],
+) -> Array[Table] raise {
+  let entries : Array[(Int32, Int32)] = Array::makei(NUM_CODEPOINTS, fn(cp) {
+    (cp, width_map[cp].table_width().to_int())
+  })
+  let cjk_entries : Array[(Int32, Int32)] = Array::makei(NUM_CODEPOINTS, fn(
+    cp,
+  ) {
+    (cp, cjk_width_map[cp].table_width().to_int())
+  })
+
+  let root_table = Table::new(
+    "WIDTH_ROOT",
+    [entries],
+    [],
+    TABLE_SPLIT_1,
+    MAX_CODEPOINT_BITS,
+    OffsetType::U8,
+  )
+
+  let cjk_root_table = Table::new(
+    "WIDTH_ROOT_CJK",
+    [cjk_entries],
+    [],
+    TABLE_SPLIT_1,
+    MAX_CODEPOINT_BITS,
+    OffsetType::U8,
+    starting_indexed=root_table.indexed,
+    cfged=true,
+  )
+
+  let middle_primary : Array[Array[(Int32, Int32)]] = []
+  for b in root_table.indexed {
+    middle_primary.push(b.entries())
+  }
+  let middle_secondary : Array[Array[(Int32, Int32)]] = []
+  for b in cjk_root_table.indexed {
+    middle_secondary.push(b.entries())
+  }
+
+  let middle_row = 1 << (TABLE_SPLIT_1 - TABLE_SPLIT_0)
+  let middle_table = Table::new(
+    "WIDTH_MIDDLE",
+    middle_primary,
+    middle_secondary,
+    TABLE_SPLIT_0,
+    TABLE_SPLIT_1,
+    OffsetType::U8,
+    bytes_per_row=Some(middle_row),
+  )
+
+  let leaves_primary : Array[Array[(Int32, Int32)]] = []
+  for i = 0; i < middle_table.primary_bucket_len; i = i + 1 {
+    leaves_primary.push(middle_table.indexed[i].entries())
+  }
+  let leaves_secondary : Array[Array[(Int32, Int32)]] = []
+  for i = middle_table.primary_bucket_len
+      i < middle_table.indexed.length()
+      i = i + 1 {
+    leaves_secondary.push(middle_table.indexed[i].entries())
+  }
+
+  let leaves_row = 1 << (TABLE_SPLIT_0 - 2)
+  let leaves_table = Table::new(
+    "WIDTH_LEAVES",
+    leaves_primary,
+    leaves_secondary,
+    0,
+    TABLE_SPLIT_0,
+    OffsetType::U2,
+    bytes_per_row=Some(leaves_row),
+    track_entries=false,
+  )
+
+  [root_table, cjk_root_table, middle_table, leaves_table]
+}
+
+///|
+fn match_variation_seq_line(
+  line : StringView,
+  vs_hex : String,
+  label : String,
+) -> Int32? {
+  let len = line.length()
+  let mut i = 0
+  while i < len && is_hex_upper(line.code_unit_at(i)) {
+    i += 1
+  }
+  if i == 0 {
+    return None
+  }
+  let cp = parse_hex_slice(line, 0, i)
+  let sp1 = i
+  while i < len && is_space(line.code_unit_at(i)) {
+    i += 1
+  }
+  if i == sp1 {
+    return None
+  }
+  let vs_len = vs_hex.length()
+  if i + vs_len > len || line.exact_view(start=i, end=i + vs_len) != vs_hex {
+    return None
+  }
+  i += vs_len
+  while i < len && is_space(line.code_unit_at(i)) {
+    i += 1
+  }
+  if i >= len || line.code_unit_at(i) != ';' {
+    return None
+  }
+  i += 1
+  while i < len && is_space(line.code_unit_at(i)) {
+    i += 1
+  }
+  let lbl_len = label.length()
+  if i + lbl_len > len || line.exact_view(start=i, end=i + lbl_len) != label {
+    return None
+  }
+  Some(cp)
+}
+
+///|
+async fn load_emoji_presentation_sequences(cache_dir : String) -> Array[Int32] {
+  let content = fetch_text("emoji/emoji-variation-sequences.txt", cache_dir)
+  let codepoints : Array[Int32] = []
+  each_line(content, fn(line) {
+    match match_variation_seq_line(line, "FE0F", "emoji style") {
+      Some(cp) => codepoints.push(cp)
+      None => ()
+    }
+  })
+  codepoints
+}
+
+///|
+async fn load_text_presentation_sequences(cache_dir : String) -> Array[Int32] {
+  let content = fetch_text("emoji/emoji-variation-sequences.txt", cache_dir)
+  let text_seqs : @hashset.HashSet[Int32] = @hashset.HashSet([])
+  each_line(content, fn(line) {
+    match match_variation_seq_line(line, "FE0E", "text style") {
+      Some(cp) => text_seqs.insert(cp)
+      None => ()
+    }
+  })
+  let default_emoji : @hashset.HashSet[Int32] = @hashset.HashSet([])
+  load_property(
+    cache_dir,
+    "emoji/emoji-data.txt",
+    fn(tok) { tok == "Emoji_Presentation" },
+    fn(cp) { default_emoji.insert(cp) },
+  )
+  let codepoints : Array[Int32] = []
+  for cp in text_seqs {
+    if default_emoji.contains(cp) && (cp < 0x1F200 || cp >= 0x1F300) {
+      codepoints.push(cp)
+    }
+  }
+  codepoints.sort()
+  codepoints
+}
+
+///|
+async fn load_emoji_modifier_bases(cache_dir : String) -> Array[Int32] {
+  let ret : Array[Int32] = []
+  load_property(
+    cache_dir,
+    "emoji/emoji-data.txt",
+    fn(tok) { tok == "Emoji_Modifier_Base" },
+    fn(cp) { ret.push(cp) },
+  )
+  ret.sort()
+  ret
+}
+
+///|
+fn make_presentation_sequence_table(
+  seqs : Array[Int32],
+  lsb~ : Int32 = 10,
+) -> (Array[(Int32, Int32)], Array[Array[Int32]]) {
+  let msbs : Array[Int32] = []
+  let msb_to_slot : Map[Int32, Int32] = Map([])
+  let groups : Array[@hashset.HashSet[Int32]] = []
+  let mask = (1 << lsb) - 1
+  for cp in seqs {
+    let msb = cp >> lsb
+    let low = cp & mask
+    match msb_to_slot.get(msb) {
+      Some(slot) => groups[slot].insert(low)
+      None => {
+        let slot = msbs.length()
+        msbs.push(msb)
+        msb_to_slot[msb] = slot
+        let s : @hashset.HashSet[Int32] = @hashset.HashSet([])
+        s.insert(low)
+        groups.push(s)
+      }
+    }
+  }
+
+  let leaf_len = 1 << (lsb - 3)
+  let leaves : Array[Array[Int32]] = []
+  for cps in groups {
+    let leaf : Array[Int32] = Array::make(leaf_len, 0)
+    for cp in cps {
+      let idx_in_leaf = cp / 8
+      let bit_shift = cp % 8
+      leaf[idx_in_leaf] = leaf[idx_in_leaf] | (1 << bit_shift)
+    }
+    leaves.push(leaf)
+  }
+
+  let indexes : Array[(Int32, Int32)] = Array::makei(msbs.length(), fn(i) {
+    (msbs[i], i)
+  })
+
+  // Cull duplicate leaves
+  let mut i = 0
+  while i < leaves.length() {
+    let mut first_idx = i
+    for k = 0; k < i; k = k + 1 {
+      if leaves[k] == leaves[i] {
+        first_idx = k
+        break
+      }
+    }
+    if first_idx == i {
+      i += 1
+    } else {
+      for j = 0; j < indexes.length(); j = j + 1 {
+        if indexes[j].1 == i {
+          indexes[j] = (indexes[j].0, first_idx)
+        } else if indexes[j].1 > i {
+          indexes[j] = (indexes[j].0, indexes[j].1 - 1)
+        }
+      }
+      ignore(leaves.remove(i))
+    }
+  }
+
+  (indexes, leaves)
+}
+
+///|
+fn make_ranges_table(
+  seqs : Array[Int32],
+) -> (Array[(Int32, Int32)], Array[Array[(Int32, Int32)]]) {
+  let msbs : Array[Int32] = []
+  let msb_to_slot : Map[Int32, Int32] = Map([])
+  let groups : Array[Array[Int32]] = []
+  for cp in seqs {
+    let msb = cp >> 8
+    let low = cp & 0xFF
+    match msb_to_slot.get(msb) {
+      Some(slot) => groups[slot].push(low)
+      None => {
+        let slot = msbs.length()
+        msbs.push(msb)
+        msb_to_slot[msb] = slot
+        groups.push([low])
+      }
+    }
+  }
+
+  let leaves : Array[Array[(Int32, Int32)]] = []
+  for cps in groups {
+    let leaf : Array[(Int32, Int32)] = []
+    for cp in cps {
+      let n = leaf.length()
+      if n > 0 && leaf[n - 1].1 == cp - 1 {
+        leaf[n - 1] = (leaf[n - 1].0, cp)
+      } else {
+        leaf.push((cp, cp))
+      }
+    }
+    leaves.push(leaf)
+  }
+
+  let indexes : Array[(Int32, Int32)] = Array::makei(msbs.length(), fn(i) {
+    (msbs[i], i)
+  })
+
+  // Cull duplicate leaves
+  let mut i = 0
+  while i < leaves.length() {
+    let mut first_idx = i
+    for k = 0; k < i; k = k + 1 {
+      if leaves[k] == leaves[i] {
+        first_idx = k
+        break
+      }
+    }
+    if first_idx == i {
+      i += 1
+    } else {
+      for j = 0; j < indexes.length(); j = j + 1 {
+        if indexes[j].1 == i {
+          indexes[j] = (indexes[j].0, first_idx)
+        } else if indexes[j].1 > i {
+          indexes[j] = (indexes[j].0, indexes[j].1 - 1)
+        }
+      }
+      ignore(leaves.remove(i))
+    }
+  }
+
+  (indexes, leaves)
+}
+
+///|
+fn write_joining_group_lam_cond(
+  sb : StringBuilder,
+  joining_group_lam : Array[(Int32, Int32)],
+) -> Unit {
+  let mut tail = false
+  for pair in joining_group_lam {
+    let (lo, hi) = pair
+    if tail {
+      sb.write_string(" || ")
+    }
+    tail = true
+    if hi == lo {
+      sb.write_string("c == '\\u{\{format_hex_upper(lo, 1)}}'")
+    } else {
+      sb.write_string(
+        "(c >= '\\u{\{format_hex_upper(lo, 1)}}' && c <= '\\u{\{format_hex_upper(hi, 1)}}')",
+      )
+    }
+  }
+}
+
+///|
+fn write_lookup_fns(
+  sb : StringBuilder,
+  is_cjk : Bool,
+  special_ranges : Array[((Int32, Int32), WidthState)],
+  joining_group_lam : Array[(Int32, Int32)],
+) -> Unit {
+  let cfg = if is_cjk { "// CJK variant\n" } else { "" }
+  let cjk_lo = if is_cjk { "_cjk" } else { "" }
+  let ambig = if is_cjk { "wide" } else { "narrow" }
+  let middle_mask = format_hex_upper(
+    (1 << (TABLE_SPLIT_1 - TABLE_SPLIT_0)) - 1,
+    1,
+  )
+  let leaves_mask = format_hex_upper((1 << (TABLE_SPLIT_0 - 2)) - 1, 1)
+
+  sb.write_string(
+    "\n///| Returns the [UAX #11](https://www.unicode.org/reports/tr11/) based width of `c` by\n",
+  )
+  sb.write_string("///| consulting a multi-level lookup table.\n")
+  sb.write_string("///|\n")
+  sb.write_string("///| # Maintenance\n")
+  sb.write_string(
+    "///| The tables themselves are autogenerated but this function is hardcoded. You should have\n",
+  )
+  sb.write_string(
+    "///| nothing to worry about if you re-run `unicode.mbtx` (for example, when updating Unicode.)\n",
+  )
+  sb.write_string(
+    "///| However, if you change the *actual structure* of the lookup tables (perhaps by editing the\n",
+  )
+  sb.write_string(
+    "///| `make_tables` function in `unicode.mbtx`) you must ensure that this code reflects those changes.\n",
+  )
+  sb.write_string(
+    "\{cfg}fn lookup_width\{cjk_lo}(c : Char) -> (UInt32, WidthInfo) {\n",
+  )
+  sb.write_string("    let cp = c.to_int()\n\n")
+  sb.write_string(
+    "    let t1_offset = width_root\{cjk_lo}[cp >> \{TABLE_SPLIT_1}]\n\n",
+  )
+  sb.write_string(
+    "    // Each sub-table in width_middle is 7 bits, and each stored entry is a byte,\n",
+  )
+  sb.write_string("    // so each sub-table is 128 bytes in size.\n")
+  sb.write_string(
+    "    // (Sub-tables are selected using the computed offset from the previous table.)\n",
+  )
+  sb.write_string(
+    "    let t2_offset = width_middle[t1_offset.reinterpret_as_int()][(cp >> \{TABLE_SPLIT_0}) & 0x\{middle_mask}]\n\n",
+  )
+  sb.write_string(
+    "    // Each sub-table in width_leaves is 6 bits, but each stored entry is 2 bits.\n",
+  )
+  sb.write_string(
+    "    // This is accomplished by packing four stored entries into one byte.\n",
+  )
+  sb.write_string("    // So each sub-table is 2**(7-2) == 32 bytes in size.\n")
+  sb.write_string(
+    "    // Since this is the last table, each entry represents an encoded width.\n",
+  )
+  sb.write_string(
+    "    let packed_widths = width_leaves[t2_offset.reinterpret_as_int()][(cp >> 2) & 0x\{leaves_mask}]\n\n",
+  )
+  sb.write_string("    // Extract the packed width\n")
+  sb.write_string(
+    "    let width = (packed_widths >> (2 * (cp & 0b11))) & 0b11\n\n",
+  )
+  sb.write_string("    if width < 3 {\n")
+  sb.write_string("        (width, default_width_info)\n")
+  sb.write_string("    } else {\n")
+  sb.write_string("        match c {\n")
+
+  for item in special_ranges {
+    let ((lo, hi), width) = item
+    if hi == lo {
+      sb.write_string("            '\\u{\{format_hex_upper(lo, 1)}}'")
+    } else {
+      sb.write_string(
+        "            '\\u{\{format_hex_upper(lo, 1)}}'..<='\\u{\{format_hex_upper(hi, 1)}}'",
+      )
+    }
+    if width.is_carried() {
+      sb.write_string(
+        " => (\{width.width_alone()}, \{width.snake_name()}_width_info)\n",
+      )
+    } else {
+      sb.write_string(" => (\{width.width_alone()}, default_width_info)\n")
+    }
+  }
+
+  sb.write_string("            _ => (2, emoji_presentation_width_info)\n")
+  sb.write_string("        }\n")
+  sb.write_string("    }\n")
+  sb.write_string("}\n\n")
+  sb.write_string(
+    "///| Returns the [UAX #11](https://www.unicode.org/reports/tr11/) based width of `c`, or\n",
+  )
+  sb.write_string("///| `None` if `c` is a control character.\n")
+  sb.write_string("///| Ambiguous width characters are treated as \{ambig}.\n")
+  sb.write_string("\{cfg}fn char_width\{cjk_lo}_impl(c : Char) -> Int32? {\n")
+  sb.write_string("    if c < '\\u{7F}' {\n")
+  sb.write_string("        if c >= '\\u{20}' {\n")
+  sb.write_string(
+    "            // U+0020 to U+007F (exclusive) are single-width ASCII codepoints\n",
+  )
+  sb.write_string("            Some(1)\n")
+  sb.write_string("        } else {\n")
+  sb.write_string(
+    "            // U+0000 to U+0020 (exclusive) are control codes\n",
+  )
+  sb.write_string("            None\n")
+  sb.write_string("        }\n")
+  sb.write_string("    } else if c >= '\\u{A0}' {\n")
+  sb.write_string(
+    "        // No characters >= U+00A0 are control codes, so we can consult the lookup tables\n",
+  )
+  sb.write_string(
+    "        Some(lookup_width\{cjk_lo}(c).0.reinterpret_as_int())\n",
+  )
+  sb.write_string("    } else {\n")
+  sb.write_string("        // U+007F to U+00A0 (exclusive) are control codes\n")
+  sb.write_string("        None\n")
+  sb.write_string("    }\n")
+  sb.write_string("}\n\n")
+  sb.write_string(
+    "///| Returns the [UAX #11](https://www.unicode.org/reports/tr11/) based width of `c`.\n",
+  )
+  sb.write_string("///| Ambiguous width characters are treated as \{ambig}.\n")
+  sb.write_string(
+    "\{cfg}fn width_in_str\{cjk_lo}(c : Char, next_info : WidthInfo) -> (Int32, WidthInfo) {\n",
+  )
+  sb.write_string("    let mut next_info = next_info\n\n")
+  sb.write_string(
+    "    // Special handling for Arabic combining marks to preserve ligature state\n",
+  )
+  sb.write_string("    if next_info == joining_group_alef_width_info &&\n")
+  sb.write_string("      c >= '\\u{64B}' &&\n")
+  sb.write_string("      c <= '\\u{65F}' {\n")
+  sb.write_string("      return (0, joining_group_alef_width_info)\n")
+  sb.write_string("    }\n\n")
+  sb.write_string("    // Special handling for ZWJ emoji sequences\n")
+  sb.write_string("    if next_info == zwj_emoji_presentation_width_info &&\n")
+  sb.write_string(
+    "      lookup_width\{cjk_lo}(c).1 == emoji_presentation_width_info {\n",
+  )
+  sb.write_string("      return (0, emoji_presentation_width_info)\n")
+  sb.write_string("    }\n")
+  sb.write_string(
+    "    if next_info.is_emoji_presentation() && !next_info.is_zwj_emoji_presentation() {\n",
+  )
+  sb.write_string("      if starts_emoji_presentation_seq(c) {\n")
+  sb.write_string("        return (2, emoji_presentation_width_info)\n")
+  sb.write_string("      } else {\n")
+  sb.write_string("        next_info = next_info.unset_emoji_presentation()\n")
+  sb.write_string("      }\n")
+  sb.write_string("    }")
+
+  if is_cjk {
+    sb.write_string(
+      "\n    if (next_info == combining_long_solidus_overlay_width_info || next_info == solidus_overlay_alef_width_info) && (c == '<' || c == '=' || c == '>') {\n",
+    )
+    sb.write_string("        return (2, default_width_info)\n")
+    sb.write_string("    }")
+  }
+
+  sb.write_string("\n    if c <= '\\u{A0}' {\n")
+  sb.write_string("        match c {\n")
+  sb.write_string("            '\\n' => (1, line_feed_width_info)\n")
+  sb.write_string(
+    "            '\\r' => if next_info == line_feed_width_info { (0, default_width_info) } else { (1, default_width_info) }\n",
+  )
+  sb.write_string("            _ => (1, default_width_info)\n")
+  sb.write_string("        }\n")
+  sb.write_string("    } else {\n")
+  sb.write_string("        // Fast path\n")
+  sb.write_string("        if next_info != default_width_info {\n")
+  sb.write_string("            if c == '\\u{FE0F}' {\n")
+  sb.write_string(
+    "                return (0, next_info.set_emoji_presentation())\n",
+  )
+  sb.write_string("            }")
+
+  if is_cjk {
+    sb.write_string("\n            if c == '\\u{FE00}' {\n")
+    sb.write_string("                return (0, next_info.set_vs1_2())\n")
+    sb.write_string("            }\n            ")
+  } else {
+    sb.write_string("\n            if c == '\\u{FE01}' {\n")
+    sb.write_string("                return (0, next_info.set_vs1_2())\n")
+    sb.write_string("            }\n")
+    sb.write_string("            if c == '\\u{FE0E}' {\n")
+    sb.write_string(
+      "                return (0, next_info.set_text_presentation())\n",
+    )
+    sb.write_string("            }\n")
+    sb.write_string("            if next_info.is_text_presentation() {\n")
+    sb.write_string(
+      "                if starts_non_ideographic_text_presentation_seq(c) {\n",
+    )
+    sb.write_string("                    return (1, default_width_info)\n")
+    sb.write_string("                } else {\n")
+    sb.write_string(
+      "                    next_info = next_info.unset_text_presentation()\n",
+    )
+    sb.write_string("                }\n")
+    sb.write_string("            } else ")
+  }
+
+  let vs1_2_width = if is_cjk { 1 } else { 2 }
+  sb.write_string("if next_info.is_vs1_2() {\n")
+  sb.write_string(
+    "                if c == '\\u{2018}' || c == '\\u{2019}' || c == '\\u{201C}' || c == '\\u{201D}' {\n",
+  )
+  sb.write_string(
+    "                    return (\{vs1_2_width}, default_width_info)\n",
+  )
+  sb.write_string("                } else {\n")
+  sb.write_string("                    next_info = next_info.unset_vs1_2()\n")
+  sb.write_string("                }\n")
+  sb.write_string("            }\n")
+  sb.write_string("            if next_info.is_ligature_transparent() {\n")
+  sb.write_string("                if c == '\\u{200D}' {\n")
+  sb.write_string("                    return (0, next_info.set_zwj_bit())\n")
+  sb.write_string(
+    "                } else if is_char_ligature_transparent(c) {\n",
+  )
+  sb.write_string("                    return (0, next_info)\n")
+  sb.write_string("                }\n")
+  sb.write_string("            }\n\n")
+  sb.write_string(
+    "            // Use if-guards instead of pattern matching for width state constants\n\n",
+  )
+
+  if is_cjk {
+    sb.write_string(
+      "            if next_info == combining_long_solidus_overlay_width_info && is_solidus_transparent(c) {\n",
+    )
+    sb.write_string("                return (\n")
+    sb.write_string(
+      "                    lookup_width_cjk(c).0.reinterpret_as_int(),\n",
+    )
+    sb.write_string(
+      "                    combining_long_solidus_overlay_width_info,\n",
+    )
+    sb.write_string("                )\n")
+    sb.write_string("            }\n")
+    sb.write_string(
+      "            if next_info == joining_group_alef_width_info && c == '\\u{0338}' {\n",
+    )
+    sb.write_string(
+      "                return (0, solidus_overlay_alef_width_info)\n",
+    )
+    sb.write_string("            }\n")
+    sb.write_string("            // Arabic Lam-Alef ligature\n")
+    sb.write_string(
+      "            if next_info == joining_group_alef_width_info && (",
+    )
+  } else {
+    sb.write_string("            // Arabic Lam-Alef ligature\n")
+    sb.write_string(
+      "            if next_info == joining_group_alef_width_info && c == '\\u{338}' {\n",
+    )
+    sb.write_string(
+      "                return (0, solidus_overlay_alef_width_info)\n",
+    )
+    sb.write_string("            }\n")
+    sb.write_string("            if (\n")
+    sb.write_string(
+      "                next_info == joining_group_alef_width_info ||\n",
+    )
+    sb.write_string(
+      "                next_info == solidus_overlay_alef_width_info\n",
+    )
+    sb.write_string("              ) && (")
+  }
+  write_joining_group_lam_cond(sb, joining_group_lam)
+  sb.write_string(") {\n")
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }")
+  if is_cjk {
+    sb.write_string(
+      "\n            if next_info == solidus_overlay_alef_width_info && (",
+    )
+    write_joining_group_lam_cond(sb, joining_group_lam)
+    sb.write_string(") {\n")
+    sb.write_string("                return (0, default_width_info)\n")
+    sb.write_string("            }")
+  }
+
+  sb.write_string(
+    "\n            if next_info == joining_group_alef_width_info && is_transparent_zero_width(c) {\n",
+  )
+  sb.write_string("                return (0, joining_group_alef_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Hebrew Alef-ZWJ-Lamed ligature\n")
+  sb.write_string(
+    "            if next_info == zwj_hebrew_letter_lamed_width_info && c == '\\u{05D0}' {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Khmer coeng signs\n")
+  sb.write_string(
+    "            if next_info == khmer_coeng_eligible_letter_width_info && c == '\\u{17D2}' {\n",
+  )
+  sb.write_string("                return (-1, default_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Buginese <a, -i> ZWJ ya ligature\n")
+  sb.write_string(
+    "            if next_info == zwj_buginese_letter_ya_width_info && c == '\\u{1A17}' {\n",
+  )
+  sb.write_string(
+    "                return (0, buginese_vowel_sign_i_zwj_letter_ya_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == buginese_vowel_sign_i_zwj_letter_ya_width_info && c == '\\u{1A15}' {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Tifinagh bi-consonants\n")
+  sb.write_string(
+    "            if (next_info == tifinagh_consonant_width_info || next_info == zwj_tifinagh_consonant_width_info) && c == '\\u{2D7F}' {\n",
+  )
+  sb.write_string(
+    "                return (1, tifinagh_joiner_consonant_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == zwj_tifinagh_consonant_width_info && ((c >= '\\u{2D31}' && c <= '\\u{2D65}') || c == '\\u{2D6F}') {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tifinagh_joiner_consonant_width_info && ((c >= '\\u{2D31}' && c <= '\\u{2D65}') || c == '\\u{2D6F}') {\n",
+  )
+  sb.write_string("                return (-1, default_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Lisu tone letter combinations\n")
+  sb.write_string(
+    "            if next_info == lisu_tone_letter_mya_na_jeu_width_info && (c >= '\\u{A4F8}' && c <= '\\u{A4FB}') {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Old Turkic ligature\n")
+  sb.write_string(
+    "            if next_info == zwj_old_turkic_letter_orkhon_i_width_info && c == '\\u{10C32}' {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string("            // Emoji modifier\n")
+  sb.write_string(
+    "            if next_info == emoji_modifier_width_info && is_emoji_modifier_base(c) {\n",
+  )
+  sb.write_string("                return (0, emoji_presentation_width_info)\n")
+  sb.write_string("            }\n\n")
+  sb.write_string("            // Regional indicator\n")
+  sb.write_string(
+    "            if (next_info == regional_indicator_width_info || next_info == several_regional_indicator_width_info) && (c >= '\\u{1F1E6}' && c <= '\\u{1F1FF}') {\n",
+  )
+  sb.write_string(
+    "                return (1, several_regional_indicator_width_info)\n",
+  )
+  sb.write_string("            }\n\n")
+  sb.write_string("            // ZWJ emoji\n")
+  sb.write_string(
+    "            if (next_info == emoji_presentation_width_info || next_info == several_regional_indicator_width_info || next_info == even_regional_indicator_zwj_presentation_width_info || next_info == odd_regional_indicator_zwj_presentation_width_info || next_info == emoji_modifier_width_info) && c == '\\u{200D}' {\n",
+  )
+  sb.write_string(
+    "                return (0, zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == zwj_emoji_presentation_width_info && c == '\\u{20E3}' {\n",
+  )
+  sb.write_string(
+    "                return (0, keycap_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == vs16_zwj_emoji_presentation_width_info && starts_emoji_presentation_seq(c) {\n",
+  )
+  sb.write_string("                return (0, emoji_presentation_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == vs16_keycap_zwj_emoji_presentation_width_info && ((c >= '0' && c <= '9') || c == '#' || c == '*') {\n",
+  )
+  sb.write_string("                return (0, emoji_presentation_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == zwj_emoji_presentation_width_info && (c >= '\\u{1F1E6}' && c <= '\\u{1F1FF}') {\n",
+  )
+  sb.write_string(
+    "                return (1, regional_indicator_zwj_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if (next_info == regional_indicator_zwj_presentation_width_info || next_info == odd_regional_indicator_zwj_presentation_width_info) && (c >= '\\u{1F1E6}' && c <= '\\u{1F1FF}') {\n",
+  )
+  sb.write_string(
+    "                return (-1, even_regional_indicator_zwj_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == even_regional_indicator_zwj_presentation_width_info && (c >= '\\u{1F1E6}' && c <= '\\u{1F1FF}') {\n",
+  )
+  sb.write_string(
+    "                return (3, odd_regional_indicator_zwj_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == zwj_emoji_presentation_width_info && (c >= '\\u{1F3FB}' && c <= '\\u{1F3FF}') {\n",
+  )
+  sb.write_string("                return (0, emoji_modifier_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == zwj_emoji_presentation_width_info && c == '\\u{E007F}' {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0061}' && c <= '\\u{E007A}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_a1_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_a1_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0061}' && c <= '\\u{E007A}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_a2_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_a2_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0061}' && c <= '\\u{E007A}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_a3_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_a3_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0061}' && c <= '\\u{E007A}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_a4_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_a4_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0061}' && c <= '\\u{E007A}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_a5_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_a5_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0061}' && c <= '\\u{E007A}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_a6_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if (next_info == tag_end_zwj_emoji_presentation_width_info || next_info == tag_a1_end_zwj_emoji_presentation_width_info || next_info == tag_a2_end_zwj_emoji_presentation_width_info || next_info == tag_a3_end_zwj_emoji_presentation_width_info || next_info == tag_a4_end_zwj_emoji_presentation_width_info) && (c >= '\\u{E0030}' && c <= '\\u{E0039}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_d1_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_d1_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0030}' && c <= '\\u{E0039}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_d2_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == tag_d2_end_zwj_emoji_presentation_width_info && (c >= '\\u{E0030}' && c <= '\\u{E0039}') {\n",
+  )
+  sb.write_string(
+    "                return (0, tag_d3_end_zwj_emoji_presentation_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if (next_info == tag_a3_end_zwj_emoji_presentation_width_info || next_info == tag_a4_end_zwj_emoji_presentation_width_info || next_info == tag_a5_end_zwj_emoji_presentation_width_info || next_info == tag_a6_end_zwj_emoji_presentation_width_info || next_info == tag_d3_end_zwj_emoji_presentation_width_info) && c == '\\u{1F3F4}' {\n",
+  )
+  sb.write_string("                return (0, emoji_presentation_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string("            // Already handled above\n\n")
+  sb.write_string(
+    "            if next_info == kirat_rai_vowel_sign_e_width_info && c == '\\u{16D63}' {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == kirat_rai_vowel_sign_e_width_info && c == '\\u{16D67}' {\n",
+  )
+  sb.write_string(
+    "                return (1, kirat_rai_vowel_sign_ai_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == kirat_rai_vowel_sign_e_width_info && c == '\\u{16D68}' {\n",
+  )
+  sb.write_string(
+    "                return (1, kirat_rai_vowel_sign_e_width_info)\n",
+  )
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == kirat_rai_vowel_sign_e_width_info && c == '\\u{16D69}' {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string(
+    "            if next_info == kirat_rai_vowel_sign_ai_width_info && c == '\\u{16D63}' {\n",
+  )
+  sb.write_string("                return (0, default_width_info)\n")
+  sb.write_string("            }\n")
+  sb.write_string("        }\n\n")
+  sb.write_string("        let ret = lookup_width\{cjk_lo}(c)\n")
+  sb.write_string("        (ret.0.reinterpret_as_int(), ret.1)\n")
+  sb.write_string("    }\n")
+  sb.write_string("}\n\n")
+  sb.write_string(
+    "\{cfg}fn str_width\{cjk_lo}_impl(s : StringView) -> Int32 {\n",
+  )
+  sb.write_string("    s.rev_iter().fold(\n")
+  sb.write_string("        init=(0, default_width_info),\n")
+  sb.write_string("        fn(acc, c) {\n")
+  sb.write_string("            let (sum, next_info) = acc\n")
+  sb.write_string(
+    "            let (add, info) = width_in_str\{cjk_lo}(c, next_info)\n",
+  )
+  sb.write_string("            (sum + add, info)\n")
+  sb.write_string("        }\n")
+  sb.write_string("    ).0\n")
+  sb.write_string("}\n")
+}
+
+///|
+fn write_escaped_string(sb : StringBuilder, s : String) -> Unit {
+  for ch in s {
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else {
+      sb.write_char(ch)
+    }
+  }
+}
+
+///|
+async fn emit_module(
+  out_name : String,
+  unicode_version : (Int32, Int32, Int32),
+  tables : Array[Table],
+  special_ranges : Array[((Int32, Int32), WidthState)],
+  special_ranges_cjk : Array[((Int32, Int32), WidthState)],
+  emoji_presentation_table : (Array[(Int32, Int32)], Array[Array[Int32]]),
+  text_presentation_table : (
+    Array[(Int32, Int32)],
+    Array[Array[(Int32, Int32)]],
+  ),
+  emoji_modifier_table : (Array[(Int32, Int32)], Array[Array[(Int32, Int32)]]),
+  joining_group_lam : Array[(Int32, Int32)],
+  non_transparent_zero_widths : Array[(Int32, Int32)],
+  ligature_transparent : Array[(Int32, Int32)],
+  solidus_transparent : Array[(Int32, Int32)],
+  normalization_tests : Array[(String, String, String, String, String)],
+) -> Unit {
+  let sb = StringBuilder()
+  sb.write_string(
+    (
+      #|// Copyright 2012-2025 The Rust Project Developers
+      #|// Copyright 2025 International Digital Economy Academy
+      #|//
+      #|// Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+      #|// http://www.apache.org/licenses/LICENSE-2.0>. This file may not be
+      #|// copied, modified, or distributed except according to those terms.
+      #|
+      #|// NOTE: The following code was generated by "unicode.mbtx", do not edit directly
+      #|
+      #|///|
+      #|#derive(Eq)
+      #|priv struct WidthInfo(UInt16)
+      #|
+      #|// Constants
+      #|let default_width_info : WidthInfo = WidthInfo(0)
+      #|let ligature_transparent_mask : UInt16 = 0b0010_0000_0000_0000
+      #|let uint16_max_value : UInt16 = 0xffff
+      #|
+    ),
+  )
+
+  for variant in all_width_states {
+    if variant.is_carried() {
+      if variant.is_cjk_only() {
+        sb.write_string("// CJK only\n")
+      }
+      sb.write_string(
+        "let \{variant.snake_name()}_width_info : WidthInfo = WidthInfo(0b\{format_bin_16(variant.value())})\n",
+      )
+    }
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|
+      #|///|
+      #|fn WidthInfo::is_ligature_transparent(self : WidthInfo) -> Bool {
+      #|  (self.0 & ligature_transparent_mask) == ligature_transparent_mask
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::set_zwj_bit(self : WidthInfo) -> WidthInfo {
+      #|  WidthInfo(self.0 | 0b0000_0100_0000_0000)
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::is_emoji_presentation(self : WidthInfo) -> Bool {
+      #|  (self.0 & variation_selector_16_width_info.0) == variation_selector_16_width_info.0
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::is_zwj_emoji_presentation(self : WidthInfo) -> Bool {
+      #|  (self.0 & 0b1011_0000_0000_0000) == 0b1001_0000_0000_0000
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::set_emoji_presentation(self : WidthInfo) -> WidthInfo {
+      #|  if (self.0 & ligature_transparent_mask) == ligature_transparent_mask ||
+      #|    (self.0 & 0b1001_0000_0000_0000) == 0b0001_0000_0000_0000 {
+      #|    WidthInfo(
+      #|      (self.0 | variation_selector_16_width_info.0) &
+      #|      (variation_selector_15_width_info.0 ^ uint16_max_value) &
+      #|      (variation_selector_1_or_2_width_info.0 ^ uint16_max_value),
+      #|    )
+      #|  } else {
+      #|    variation_selector_16_width_info
+      #|  }
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::unset_emoji_presentation(self : WidthInfo) -> WidthInfo {
+      #|  if (self.0 & ligature_transparent_mask) == ligature_transparent_mask {
+      #|    WidthInfo(self.0 & (variation_selector_16_width_info.0 ^ uint16_max_value))
+      #|  } else {
+      #|    default_width_info
+      #|  }
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::is_text_presentation(self : WidthInfo) -> Bool {
+      #|  (self.0 & variation_selector_15_width_info.0) ==
+      #|  variation_selector_15_width_info.0
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::set_text_presentation(self : WidthInfo) -> WidthInfo {
+      #|  if (self.0 & ligature_transparent_mask) == ligature_transparent_mask {
+      #|    WidthInfo(
+      #|      (self.0 | variation_selector_15_width_info.0) &
+      #|      (variation_selector_16_width_info.0 ^ uint16_max_value) &
+      #|      (variation_selector_1_or_2_width_info.0 ^ uint16_max_value),
+      #|    )
+      #|  } else {
+      #|    variation_selector_15_width_info
+      #|  }
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::unset_text_presentation(self : WidthInfo) -> WidthInfo {
+      #|  if (self.0 & ligature_transparent_mask) == ligature_transparent_mask {
+      #|    WidthInfo(self.0 & (variation_selector_15_width_info.0 ^ uint16_max_value))
+      #|  } else {
+      #|    default_width_info
+      #|  }
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::is_vs1_2(self : WidthInfo) -> Bool {
+      #|  (self.0 & variation_selector_1_or_2_width_info.0) ==
+      #|  variation_selector_1_or_2_width_info.0
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::set_vs1_2(self : WidthInfo) -> WidthInfo {
+      #|  if (self.0 & ligature_transparent_mask) == ligature_transparent_mask {
+      #|    WidthInfo(
+      #|      (self.0 | variation_selector_1_or_2_width_info.0) &
+      #|      (variation_selector_15_width_info.0 ^ uint16_max_value) &
+      #|      (variation_selector_16_width_info.0 ^ uint16_max_value),
+      #|    )
+      #|  } else {
+      #|    variation_selector_1_or_2_width_info
+      #|  }
+      #|}
+      #|
+      #|///|
+      #|fn WidthInfo::unset_vs1_2(self : WidthInfo) -> WidthInfo {
+      #|  if (self.0 & ligature_transparent_mask) == ligature_transparent_mask {
+      #|    WidthInfo(
+      #|      self.0 & (variation_selector_1_or_2_width_info.0 ^ uint16_max_value),
+      #|    )
+      #|  } else {
+      #|    default_width_info
+      #|  }
+      #|}
+      #|
+      #|
+    ),
+  )
+
+  let (ver0, ver1, ver2) = unicode_version
+  sb.write_string(
+    "\n/// The version of [Unicode](http://www.unicode.org/)\n/// that this version of unicode-width is based on.\npub let unicode_version : (Int32, Int32, Int32) = (\{ver0}, \{ver1}, \{ver2})\n",
+  )
+
+  write_lookup_fns(sb, false, special_ranges, joining_group_lam)
+  write_lookup_fns(sb, true, special_ranges_cjk, joining_group_lam)
+
+  let (emoji_presentation_idx, emoji_presentation_leaves) = emoji_presentation_table
+  let (text_presentation_idx, text_presentation_leaves) = text_presentation_table
+  let (emoji_modifier_idx, emoji_modifier_leaves) = emoji_modifier_table
+
+  sb.write_string(
+    (
+      #|
+      #|///| Whether this character is a zero-width character with
+      #|///| `Joining_Type=Transparent`. Used by the Alef-Lamed ligatures.
+      #|///| See also [`is_ligature_transparent`], a near-subset of this (only ZWJ is excepted)
+      #|///| which is transparent for non-Arabic ligatures.
+      #|fn is_transparent_zero_width(c : Char) -> Bool {
+      #|    if lookup_width(c).0 != 0 {
+      #|        // Not zero-width
+      #|        false
+      #|    } else {
+      #|        let cp = c.to_int()
+      #|        // Binary search in NON_TRANSPARENT_ZERO_WIDTHS
+      #|        let mut low = 0
+      #|        let mut high = non_transparent_zero_widths.length()
+      #|        while low < high {
+      #|            let mid = (low + high) / 2
+      #|            let (start, end) = non_transparent_zero_widths[mid]
+      #|            if cp < start {
+      #|                high = mid
+      #|            } else if cp > end {
+      #|                low = mid + 1
+      #|            } else {
+      #|                return false
+      #|            }
+      #|        }
+      #|        true
+      #|    }
+      #|}
+      #|
+      #|///| Whether this character is a default-ignorable combining mark
+      #|///| or ZWJ. These characters won't interrupt non-Arabic ligatures.
+      #|fn is_char_ligature_transparent(c : Char) -> Bool {
+      #|    match c {
+    ),
+  )
+
+  for pair in ligature_transparent {
+    let (lo, hi) = pair
+    if hi == lo {
+      sb.write_string("\n        '\\u{\{format_hex_upper(lo, 1)}}' => true")
+    } else {
+      sb.write_string(
+        "\n        '\\u{\{format_hex_upper(lo, 1)}}'..<='\\u{\{format_hex_upper(hi, 1)}}' => true",
+      )
+    }
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|        _ => false
+      #|    }
+      #|}
+      #|
+      #|///| Whether this character is transparent wrt the effect of
+      #|///| U+0338 COMBINING LONG SOLIDUS OVERLAY
+      #|///| on its base character.
+      #|// CJK only
+      #|fn is_solidus_transparent(c : Char) -> Bool {
+      #|    let cp = c.to_int()
+      #|    is_char_ligature_transparent(c) || ({
+      #|        // Binary search in SOLIDUS_TRANSPARENT
+      #|        let mut low = 0
+      #|        let mut high = solidus_transparent.length()
+      #|        while low < high {
+      #|            let mid = (low + high) / 2
+      #|            let (start, end) = solidus_transparent[mid]
+      #|            if cp < start {
+      #|                high = mid
+      #|            } else if cp > end {
+      #|                low = mid + 1
+      #|            } else {
+      #|                return true
+      #|            }
+      #|        }
+      #|        false
+      #|    })
+      #|}
+      #|
+      #|///| Whether this character forms an [emoji presentation sequence]
+      #|///| (https://www.unicode.org/reports/tr51/#def_emoji_presentation_sequence)
+      #|///| when followed by `'\u{FEOF}'`.
+      #|///| Emoji presentation sequences are considered to have width 2.
+      #|fn starts_emoji_presentation_seq(c : Char) -> Bool {
+      #|    let cp = c.to_int()
+      #|    // First level of lookup uses all but 10 LSB
+      #|    let top_bits = cp >> 10
+      #|    let idx_of_leaf = match top_bits {
+    ),
+  )
+
+  for pair in emoji_presentation_idx {
+    let (msbs, i) = pair
+    sb.write_string("\n        0x\{format_hex_upper(msbs, 1)} => \{i}")
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|        _ => return false
+      #|    }
+      #|    // Extract the 3-9th (0-indexed) least significant bits of `cp`,
+      #|    // and use them to index into `leaf_row`.
+      #|    let idx_within_leaf = (cp >> 3) & 0x7F
+      #|    let leaf_byte = emoji_presentation_leaves[idx_of_leaf][idx_within_leaf]
+      #|    // Use the 3 LSB of `cp` to index into `leaf_byte`.
+      #|    ((leaf_byte >> (cp & 7)) & 1) == 1
+      #|}
+      #|
+      #|///| Returns `true` if `c` has default emoji presentation, but forms a [text presentation sequence]
+      #|///| (https://www.unicode.org/reports/tr51/#def_text_presentation_sequence)
+      #|///| when followed by `'\u{FEOE}'`, and is not ideographic.
+      #|///| Such sequences are considered to have width 1.
+      #|fn starts_non_ideographic_text_presentation_seq(c : Char) -> Bool {
+      #|    let cp = c.to_int()
+      #|    // First level of lookup uses all but 8 LSB
+      #|    let top_bits = cp >> 8
+      #|    let leaf_idx = match top_bits {
+    ),
+  )
+
+  for pair in text_presentation_idx {
+    let (msbs, i) = pair
+    sb.write_string("\n        0x\{format_hex_upper(msbs, 1)} => \{i}")
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|        _ => return false
+      #|    }
+      #|
+      #|    let bottom_bits = cp & 0xFF
+      #|    // Binary search in the specific leaf array
+      #|    let ranges = match leaf_idx {
+    ),
+  )
+
+  for pair in text_presentation_idx {
+    let (_, i) = pair
+    sb.write_string("\n        \{i} => text_presentation_leaf_\{i}")
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|        _ => return false
+      #|    }
+      #|    let mut low = 0
+      #|    let mut high = ranges.length()
+      #|    while low < high {
+      #|        let mid = (low + high) / 2
+      #|        let (start, end) = ranges[mid]
+      #|        if bottom_bits < start.reinterpret_as_int() {
+      #|            high = mid
+      #|        } else if bottom_bits > end.reinterpret_as_int() {
+      #|            low = mid + 1
+      #|        } else {
+      #|            return true
+      #|        }
+      #|    }
+      #|    false
+      #|}
+      #|
+      #|///| Returns `true` if `c` is an `Emoji_Modifier_Base`.
+      #|fn is_emoji_modifier_base(c : Char) -> Bool {
+      #|    let cp = c.to_int()
+      #|    // First level of lookup uses all but 8 LSB
+      #|    let top_bits = cp >> 8
+      #|    let leaf_idx = match top_bits {
+    ),
+  )
+
+  for pair in emoji_modifier_idx {
+    let (msbs, i) = pair
+    sb.write_string("\n        0x\{format_hex_upper(msbs, 1)} => \{i}")
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|        _ => return false
+      #|    }
+      #|
+      #|    let bottom_bits = cp & 0xFF
+      #|    // Binary search in the specific leaf array
+      #|    let ranges = match leaf_idx {
+    ),
+  )
+
+  for pair in emoji_modifier_idx {
+    let (_, i) = pair
+    sb.write_string("\n        \{i} => emoji_modifier_leaf_\{i}")
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|        _ => return false
+      #|    }
+      #|    let mut low = 0
+      #|    let mut high = ranges.length()
+      #|    while low < high {
+      #|        let mid = (low + high) / 2
+      #|        let (start, end) = ranges[mid]
+      #|        if bottom_bits < start.reinterpret_as_int() {
+      #|            high = mid
+      #|        } else if bottom_bits > end.reinterpret_as_int() {
+      #|            low = mid + 1
+      #|        } else {
+      #|            return true
+      #|        }
+      #|    }
+      #|    false
+      #|}
+      #|
+      #|
+    ),
+  )
+
+  let mut subtable_count = 1
+  for i = 0; i < tables.length(); i = i + 1 {
+    let table = tables[i]
+    let new_subtable_count = table.indexed.length()
+    if i == tables.length() - 1 {
+      table.indices_to_widths()
+    }
+    let byte_array = table.to_bytes()
+    let lower_name = table.name.to_lower()
+
+    match table.bytes_per_row {
+      None => {
+        sb.write_string(
+          "///| Autogenerated. \{subtable_count} sub-table(s). Consult [`lookup_width`] for layout info.\n",
+        )
+        if table.cfged {
+          sb.write_string("// CJK only\n")
+        }
+        sb.write_string("let \{lower_name} : ReadOnlyArray[UInt32] = [")
+        for j = 0; j < byte_array.length(); j = j + 1 {
+          if j % 16 == 0 {
+            sb.write_string("\n   ")
+          }
+          sb.write_string(" 0x\{format_hex_upper(byte_array[j], 2)},")
+        }
+        sb.write_string("\n")
+      }
+      Some(bpr) => {
+        let num_rows = byte_array.length() / bpr
+        let num_primary_rows = table.primary_len /
+          (8 / table.offset_type.bits()) /
+          bpr
+        sb.write_string(
+          "\n// CJK variant has \{num_rows} rows, non-CJK has \{num_primary_rows} rows\n///| Autogenerated. \{subtable_count} sub-table(s). Consult [`lookup_width`] for layout info.\nlet \{lower_name} : ReadOnlyArray[ReadOnlyArray[UInt32]] = [\n",
+        )
+        for row_num = 0; row_num < num_rows; row_num = row_num + 1 {
+          if row_num >= num_primary_rows {
+            sb.write_string("    // CJK only\n")
+          }
+          sb.write_string("    [\n")
+          let row_start = row_num * bpr
+          let row_end = row_start + bpr
+          let mut pos = row_start
+          while pos < row_end {
+            sb.write_string("       ")
+            let batch_end = if pos + 15 < row_end { pos + 15 } else { row_end }
+            for k = pos; k < batch_end; k = k + 1 {
+              sb.write_string(" 0x\{format_hex_upper(byte_array[k], 2)},")
+            }
+            sb.write_string("\n")
+            pos = batch_end
+          }
+          sb.write_string("    ],\n")
+        }
+      }
+    }
+    sb.write_string("]\n")
+    subtable_count = new_subtable_count
+  }
+
+  sb.write_string(
+    (
+      #|
+      #|///| Sorted list of codepoint ranges (inclusive)
+      #|///| that are zero-width but not `Joining_Type=Transparent`
+      #|///| FIXME: can we get better compression?
+      #|let non_transparent_zero_widths : ReadOnlyArray[(Int32, Int32)] = [
+      #|
+    ),
+  )
+  for pair in non_transparent_zero_widths {
+    let (lo, hi) = pair
+    sb.write_string(
+      "    (0x\{format_hex_upper(lo, 6)}, 0x\{format_hex_upper(hi, 6)}),\n",
+    )
+  }
+
+  sb.write_string(
+    (
+      #|]
+      #|
+      #|///| Sorted list of codepoint ranges (inclusive)
+      #|///| that don't affect how the combining solidus applies
+      #|///| (mostly ccc > 1).
+      #|///| FIXME: can we get better compression?
+      #|// CJK only
+      #|let solidus_transparent : ReadOnlyArray[(Int32, Int32)] = [
+      #|
+    ),
+  )
+  for pair in solidus_transparent {
+    let (lo, hi) = pair
+    sb.write_string(
+      "    (0x\{format_hex_upper(lo, 6)}, 0x\{format_hex_upper(hi, 6)}),\n",
+    )
+  }
+
+  sb.write_string(
+    (
+      #|]
+      #|
+      #|///| Array of 1024-bit bitmaps. Index into the correct bitmap with the 10 LSB of your codepoint
+      #|///| to get whether it can start an emoji presentation sequence.
+      #|let emoji_presentation_leaves : ReadOnlyArray[ReadOnlyArray[UInt32]] = [
+      #|
+    ),
+  )
+  for leaf in emoji_presentation_leaves {
+    sb.write_string("    [\n")
+    let mut pos = 0
+    while pos < leaf.length() {
+      sb.write_string("       ")
+      let batch_end = if pos + 15 < leaf.length() {
+        pos + 15
+      } else {
+        leaf.length()
+      }
+      for k = pos; k < batch_end; k = k + 1 {
+        sb.write_string(" 0x\{format_hex_upper(leaf[k], 2)},")
+      }
+      sb.write_string("\n")
+      pos = batch_end
+    }
+    sb.write_string("    ],\n")
+  }
+  sb.write_string("]\n")
+
+  for leaf_idx = 0
+      leaf_idx < text_presentation_leaves.length()
+      leaf_idx = leaf_idx + 1 {
+    sb.write_string(
+      "\nlet text_presentation_leaf_\{leaf_idx} : ReadOnlyArray[(UInt32, UInt32)] = [\n",
+    )
+    for pair in text_presentation_leaves[leaf_idx] {
+      let (lo, hi) = pair
+      sb.write_string(
+        "    (0x\{format_hex_upper(lo, 2)}, 0x\{format_hex_upper(hi, 2)}),\n",
+      )
+    }
+    sb.write_string("]\n")
+  }
+
+  for leaf_idx = 0
+      leaf_idx < emoji_modifier_leaves.length()
+      leaf_idx = leaf_idx + 1 {
+    sb.write_string(
+      "\nlet emoji_modifier_leaf_\{leaf_idx} : ReadOnlyArray[(UInt32, UInt32)] = [\n",
+    )
+    for pair in emoji_modifier_leaves[leaf_idx] {
+      let (lo, hi) = pair
+      sb.write_string(
+        "    (0x\{format_hex_upper(lo, 2)}, 0x\{format_hex_upper(hi, 2)}),\n",
+      )
+    }
+    sb.write_string("]\n")
+  }
+
+  // Generate normalization test data in chunks so top-level definitions stay
+  // below the compiler's text segment line limit.
+  let chunk_size = 5000
+  let num_chunks = (normalization_tests.length() + chunk_size - 1) / chunk_size
+  for chunk_idx = 0; chunk_idx < num_chunks; chunk_idx = chunk_idx + 1 {
+    sb.write_string(
+      "\n///| Test data for normalization tests (chunk \{chunk_idx})\nlet normalization_test_data_\{chunk_idx} : ReadOnlyArray[(String, String, String, String, String)] = [\n",
+    )
+    let start = chunk_idx * chunk_size
+    let end = if start + chunk_size < normalization_tests.length() {
+      start + chunk_size
+    } else {
+      normalization_tests.length()
+    }
+    for i = start; i < end; i = i + 1 {
+      let (orig, nfc, nfd, nfkc, nfkd) = normalization_tests[i]
+      sb.write_string("    (\"")
+      write_escaped_string(sb, orig)
+      sb.write_string("\", \"")
+      write_escaped_string(sb, nfc)
+      sb.write_string("\", \"")
+      write_escaped_string(sb, nfd)
+      sb.write_string("\", \"")
+      write_escaped_string(sb, nfkc)
+      sb.write_string("\", \"")
+      write_escaped_string(sb, nfkd)
+      sb.write_string("\"),\n")
+    }
+    sb.write_string("]\n")
+  }
+
+  sb.write_string(
+    "\n///| Test data for normalization tests\nlet normalization_test_data : ReadOnlyArray[(String, String, String, String, String)] = ReadOnlyArray::from_array([",
+  )
+  for chunk_idx = 0; chunk_idx < num_chunks; chunk_idx = chunk_idx + 1 {
+    if chunk_idx > 0 {
+      sb.write_string(", ")
+    }
+    sb.write_string("..normalization_test_data_\{chunk_idx}")
+  }
+  sb.write_string("])\n")
+
+  sb.write_string(
+    (
+      #|
+      #|///| Test that normalization test data is accessible and well-formed
+      #|test "normalization_test_data_accessibility" {
+      #|    // Test that we can access the normalization test data
+      #|    let data_length = normalization_test_data.length()
+      #|    inspect(data_length > 0, content="true")
+      #|
+      #|    // Test that each entry has 5 components (orig, nfc, nfd, nfkc, nfkd)
+      #|    let test_count = if data_length < 10 { data_length } else { 10 }
+      #|    for i = 0; i < test_count; i = i + 1 {
+      #|        let (orig, nfc, nfd, nfkc, nfkd) = normalization_test_data[i]
+      #|        inspect(orig.length() >= 0, content="true")
+      #|        inspect(nfc.length() >= 0, content="true")
+      #|        inspect(nfd.length() >= 0, content="true")
+      #|        inspect(nfkc.length() >= 0, content="true")
+      #|        inspect(nfkd.length() >= 0, content="true")
+      #|    }
+      #|}
+      #|
+      #|///| Test specific normalization cases
+      #|test "normalization_specific_cases" {
+      #|    // Test that we have some expected normalization test cases
+      #|    let mut found_decomposition = false
+      #|    let mut found_composition = false
+      #|    
+      #|    let test_count = if normalization_test_data.length() < 100 { normalization_test_data.length() } else { 100 }
+      #|    for i = 0; i < test_count; i = i + 1 {
+      #|        let (orig, nfc, nfd, _nfkc, _nfkd) = normalization_test_data[i]
+      #|        
+      #|        // Look for cases where NFC != NFD (composition/decomposition differences)
+      #|        if nfc != nfd {
+      #|            found_decomposition = true
+      #|        }
+      #|        
+      #|        // Look for cases where original != NFC (composition needed)
+      #|        if orig != nfc {
+      #|            found_composition = true
+      #|        }
+      #|    }
+      #|    
+      #|    inspect(found_decomposition, content="true")
+      #|    inspect(found_composition, content="true")
+      #|}
+      #|
+    ),
+  )
+
+  @fs.write_text(
+    out_name,
+    sb.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+}
+
+///|
+fn log_base_256_ceil(v : Int32) -> Int32 {
+  @math.ceil(@math.ln(v.to_double()) / @math.ln(256.0)).to_int()
+}
+
+///|
+fn main {
+  let (cache_dir, module_path, emoji_test_prefix) = if @fs.exists("moon.mod") {
+    ("scripts", "tables.mbt", "")
+  } else {
+    ("", "../tables.mbt", "..")
+  }
+
+  let version = load_unicode_version(cache_dir)
+  println(
+    "Generating module for Unicode \{version.0}.\{version.1}.\{version.2}",
+  )
+
+  let (width_map, cjk_width_map) = load_width_maps(cache_dir)
+  let tables = make_tables(width_map, cjk_width_map)
+
+  let special_ranges = make_special_ranges(width_map)
+  let cjk_special_ranges = make_special_ranges(cjk_width_map)
+
+  let emoji_presentations = load_emoji_presentation_sequences(cache_dir)
+  let emoji_presentation_table = make_presentation_sequence_table(
+    emoji_presentations,
+  )
+
+  let text_presentations = load_text_presentation_sequences(cache_dir)
+  let text_presentation_table = make_ranges_table(text_presentations)
+
+  let emoji_modifier_bases = load_emoji_modifier_bases(cache_dir)
+  let emoji_modifier_table = make_ranges_table(emoji_modifier_bases)
+
+  let joining_group_lam = load_joining_group_lam(cache_dir)
+  let non_transparent_zero_widths = load_non_transparent_zero_widths(
+    cache_dir, width_map,
+  )
+  let ligature_transparent = load_ligature_transparent(cache_dir)
+  let solidus_transparent = load_solidus_transparent(
+    cache_dir, ligature_transparent, cjk_width_map,
+  )
+
+  let normalization_tests = load_normalization_tests(cache_dir)
+
+  ignore(fetch_file("emoji-test.txt", emoji_test_prefix, emoji=true))
+
+  println("------------------------")
+  let mut total_size = 0
+  for i = 0; i < tables.length(); i = i + 1 {
+    let size_bytes = tables[i].to_bytes().length()
+    println("Table \{i} size: \{size_bytes} bytes")
+    total_size += size_bytes
+  }
+
+  let ep_idx = emoji_presentation_table.0
+  let ep_leaves = emoji_presentation_table.1
+  let ep_index_size = ep_idx.length() *
+    (log_base_256_ceil(ep_idx[ep_idx.length() - 1].0) + 8)
+  println("Emoji presentation index size: \{ep_index_size} bytes")
+  total_size += ep_index_size
+  let ep_leaves_size = ep_leaves.length() * ep_leaves[0].length()
+  println("Emoji presentation leaves size: \{ep_leaves_size} bytes")
+  total_size += ep_leaves_size
+
+  for
+    entry in [
+      ("Text presentation", text_presentation_table),
+      ("Emoji modifier", emoji_modifier_table),
+    ] {
+    let (label, table) = entry
+    let idx = table.0
+    let leaves = table.1
+    let index_size = idx.length() *
+      (log_base_256_ceil(idx[idx.length() - 1].0) + 16)
+    println("\{label} index size: \{index_size} bytes")
+    total_size += index_size
+    let mut leaf_total = 0
+    for leaf in leaves {
+      leaf_total += leaf.length()
+    }
+    let leaves_size = 2 * leaf_total
+    println("\{label} leaves size: \{leaves_size} bytes")
+    total_size += leaves_size
+  }
+
+  for
+    entry in [
+      ("Non transparent zero width", non_transparent_zero_widths),
+      ("Solidus transparent", solidus_transparent),
+    ] {
+    let (label, table) = entry
+    let table_size = 6 * table.length()
+    println("\{label} table size: \{table_size} bytes")
+    total_size += table_size
+  }
+  println("------------------------")
+  println("  Total size: \{total_size} bytes")
+
+  emit_module(
+    module_path, version, tables, special_ranges, cjk_special_ranges, emoji_presentation_table,
+    text_presentation_table, emoji_modifier_table, joining_group_lam, non_transparent_zero_widths,
+    ligature_transparent, solidus_transparent, normalization_tests,
+  )
+  println("Wrote to \"\{module_path}\"")
+}
